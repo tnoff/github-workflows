@@ -91,6 +91,29 @@ on:
         required: false
         type: boolean
         default: true
+      cache_save_on_pull_request:
+        description: >-
+          Let pull_request runs SAVE the .tox cache. Restoring is unaffected.
+
+          A cache saved by a pull request is scoped to that PR's ref and no
+          other PR can read it, so on a repo whose CI only runs on
+          pull_request, saving there buys nothing past the PR's own re-runs
+          while each PR adds one ~100 MB entry per interpreter. Past the 10 GB
+          repo limit GitHub evicts least-recently-used entries, including
+          the default-branch ones every PR depends on. Set false and keep a
+          default-branch run (see warm_only) as the one place that saves.
+        required: false
+        type: boolean
+        default: true
+      warm_only:
+        description: >-
+          Build the tox environments and save the cache, run no tests. Runs
+          `tox -e pyXY --notest`, skips the coverage upload and the
+          diff-cover gate. For a scheduled or push-to-default-branch run
+          whose only job is to give pull requests a cache to restore from.
+        required: false
+        type: boolean
+        default: false
       runner_labels:
         description: 'Runner labels as JSON array (e.g., ["self-hosted", "oke"])'
         required: false
@@ -184,10 +207,35 @@ jobs:
         env:
           EXTRA_APT: ${{ inputs.extra_apt }}
         run: |
-          sudo apt-get update -qq
+          set -euo pipefail
+          # Bounded and retried: in November 2026 about 5% of these steps took
+          # over two minutes and the worst took 39 (median 25s), sometimes all
+          # interpreter legs of one run together and sometimes one alone, which
+          # points at the mirror and not the runner. Unbounded, a stalled
+          # download holds the leg until the job times out.
+          #
+          # Acquire::*::Timeout is an idle timeout, so a stalled connection
+          # fails fast and Acquire::Retries retries it; `timeout` is the
+          # backstop for a hang those do not cover. Output is -q, not -qq, so a
+          # slow run leaves the mirror and package it stalled on in the log.
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if sudo timeout 300 "$@"; then
+                return 0
+              fi
+              echo "::warning::attempt ${attempt} of '$*' failed or timed out"
+              # A killed apt-get can leave dpkg half-configured.
+              sudo dpkg --configure -a || true
+              sleep $((attempt * 10))
+            done
+            return 1
+          }
+          retry apt-get update -q "${apt_opts[@]}"
           # Intentionally unquoted: EXTRA_APT is a space-separated package list.
           # shellcheck disable=SC2086
-          sudo apt-get install -y -qq $EXTRA_APT
+          retry apt-get install -y -q "${apt_opts[@]}" $EXTRA_APT
 
       - name: Run pre-commands
         if: inputs.pre_commands != ''
@@ -201,13 +249,25 @@ jobs:
           eval "${PRE_COMMANDS}"
 
       - name: Restore .tox cache
+        id: tox_cache
         if: inputs.cache_tox
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .tox
-          # Same key shape as the GitLab template's S3 object: per Python
-          # minor, invalidated by a dependency change.
-          key: tox-${{ runner.os }}-${{ matrix.python }}-${{ hashFiles('pyproject.toml', 'tox.ini') }}
+          # Per Python minor, and per dependency declaration: the root
+          # pyproject.toml plus one level down, which is where a monorepo's
+          # per-package pyproject.toml files live (a single-package repo has
+          # only the root one). One level, not `**`, so a restored .tox is
+          # never hashed into its own key.
+          key: >-
+            tox-${{ runner.os }}-${{ matrix.python }}-${{
+            hashFiles('pyproject.toml', '*/pyproject.toml', 'tox.ini') }}
+          # A dependency change misses the exact key above. Without this it
+          # starts from nothing; with it, it starts from the newest cache for
+          # the same interpreter (this ref's, then the base branch's, then the
+          # default branch's) and tox only installs the difference.
+          restore-keys: |
+            tox-${{ runner.os }}-${{ matrix.python }}-
 
       - name: Install tox
         run: pip install tox
@@ -215,12 +275,32 @@ jobs:
       - name: Run tox
         env:
           PY: ${{ matrix.python }}
-        run: tox -e "py${PY//./}"
+          WARM_ONLY: ${{ inputs.warm_only }}
+        run: |
+          if [ "${WARM_ONLY}" = 'true' ]; then
+            tox -e "py${PY//./}" --notest
+          else
+            tox -e "py${PY//./}"
+          fi
+
+      # Saved here, after tox ran, and only on success, which is what the
+      # combined actions/cache post step did. cache-hit is 'true' only for an
+      # exact key match, so a restore-keys fallback still saves under the new
+      # key, which is the point of it.
+      - name: Save .tox cache
+        if: >-
+          success() && inputs.cache_tox &&
+          steps.tox_cache.outputs.cache-hit != 'true' &&
+          (inputs.cache_save_on_pull_request || github.event_name != 'pull_request')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .tox
+          key: ${{ steps.tox_cache.outputs.cache-primary-key }}
 
       # Only the highest interpreter's coverage feeds diff-cover, matching the
       # GitLab template's `needs: job "tox: [latest]"`.
       - name: Upload coverage
-        if: matrix.python == needs.discover.outputs.latest
+        if: matrix.python == needs.discover.outputs.latest && !inputs.warm_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: coverage-xml
@@ -231,6 +311,9 @@ jobs:
   diff-cover:
     name: Coverage on changed lines
     needs: [discover, tox]
+    # A warm_only run produces no coverage.xml. `result` treats skipped as
+    # allowed, so it still reports green.
+    if: ${{ !inputs.warm_only }}
     runs-on: ${{ fromJson(inputs.runner_labels) }}
     permissions:
       contents: read

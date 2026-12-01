@@ -8,6 +8,7 @@
 | Name | Description | Type | Default | Required |
 | :--- | :---------- | :--- | :------ | :------: |
 | allow_fork_prs | Allow fork PRs to run this workflow (set false for self-hosted runners) | `boolean` | `true` | no |
+| cache_save_on_pull_request | <pre>Let pull_request runs SAVE the .tox cache. Restoring is unaffected.<br>A cache saved by a pull request is scoped to that PR's ref and no other PR can read it, so on a repo whose CI only runs on pull_request, saving there buys nothing past the PR's own re-runs while each PR adds one ~100 MB entry per interpreter. Past the 10 GB repo limit GitHub evicts least-recently-used entries, including the default-branch ones every PR depends on. Set false and keep a default-branch run (see warm_only) as the one place that saves.</pre> | `boolean` | `true` | no |
 | cache_tox | Cache the .tox virtualenvs between runs | `boolean` | `true` | no |
 | diff_cover_compare_branch | Branch to diff against. Empty (default) uses the pull request's own base branch, which is what the GitLab template's hardcoded origin/main meant in practice. | `string` | `` | no |
 | diff_cover_fail_under | Coverage threshold for changed lines, percent | `number` | `100` | no |
@@ -15,6 +16,7 @@
 | extra_apt | Space-separated apt packages needed by the test suite (e.g. "sqlite3 ffmpeg"). Empty installs nothing -- unlike the GitLab template, git is already present on the runner. | `string` | `` | no |
 | pre_commands | <pre>Shell run after extra_apt and before tox, in each matrix leg. For test suites that need a SERVICE rather than a package -- apt can install postgres but cannot leave you a running cluster with a known password, and the runner user is not root.<br>Deliberately free-form rather than a `postgres: true` flag. A reusable workflow cannot attach a service container conditionally (a declared service always starts), so a boolean would spin up postgres for every consumer. This keeps the setup in the repo that needs it -- discord-bot passes `sudo sh tests/start_postgres_for_ci.sh`, reusing the script it already had for the GitLab runner, which needed root for exactly the same reason.<br>Runs with `set -euo pipefail`; a non-zero exit fails the leg.</pre> | `string` | `` | no |
 | runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
+| warm_only | Build the tox environments and save the cache, run no tests. Runs `tox -e pyXY --notest`, skips the coverage upload and the diff-cover gate. For a scheduled or push-to-default-branch run whose only job is to give pull requests a cache to restore from. | `boolean` | `false` | no |
 
 
 
