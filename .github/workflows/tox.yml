@@ -262,12 +262,17 @@ jobs:
           key: >-
             tox-${{ runner.os }}-${{ matrix.python }}-${{
             hashFiles('pyproject.toml', '*/pyproject.toml', 'tox.ini') }}
-          # A dependency change misses the exact key above. Without this it
-          # starts from nothing; with it, it starts from the newest cache for
-          # the same interpreter (this ref's, then the base branch's, then the
-          # default branch's) and tox only installs the difference.
-          restore-keys: |
-            tox-${{ runner.os }}-${{ matrix.python }}-
+          # Deliberately NO restore-keys. tox-v1.1.0 had a prefix fallback, so a
+          # dependency change restored the newest older .tox and tox "installed
+          # only the difference". It does not: tox reinstalls the package with
+          # `pip install --force-reinstall --no-deps` and re-resolves `deps`
+          # only when the `deps` LIST changes, so a pin that moved inside a
+          # package's own pyproject.toml is never picked up. A Renovate PR
+          # moving discord-core 3.37.0 -> 3.38.0 ran its tests against 3.37.0
+          # and failed on the old code. A stale venv can fail a good change and,
+          # worse, pass a bad one, so a miss must start from nothing. An exact
+          # key match is safe: the key hashes every file that declares a
+          # dependency, so equal keys mean equal declarations.
 
       - name: Install tox
         run: pip install tox
@@ -284,9 +289,7 @@ jobs:
           fi
 
       # Saved here, after tox ran, and only on success, which is what the
-      # combined actions/cache post step did. cache-hit is 'true' only for an
-      # exact key match, so a restore-keys fallback still saves under the new
-      # key, which is the point of it.
+      # combined actions/cache post step did. A miss saves under the new key.
       - name: Save .tox cache
         if: >-
           success() && inputs.cache_tox &&
