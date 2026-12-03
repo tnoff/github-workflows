@@ -325,10 +325,14 @@ are best-effort.
   mark to suppress duplicates.
 - A scheduled workflow that stops firing leaves no run to fail. The sweep flags
   workflows GitHub disabled for inactivity (`disabled_inactivity`) and ones whose
-  last scheduled run is older than a limit chosen from the cron's shape (12h
-  hourly, 24h sub-daily, 72h daily, 5d weekdays, 14d weekly, 45d monthly), then
-  re-alerts once a day while they stay dead. It catches a dead schedule, not a
-  late one.
+  last scheduled **or dispatched** run is older than a limit chosen from the cron's
+  shape (12h hourly, 24h sub-daily, 72h daily, 5d weekdays, 14d weekly, 45d
+  monthly), then re-alerts once a day while they stay dead. It catches a dead
+  schedule, not a late one. Dispatched runs count because some workflows are
+  deliberately driven from outside GitHub's cron (the public smoke probes are
+  dispatched by a CronJob in the cluster, tnoff/docker-apps#1773, and keep their
+  `schedule:` as a backup); the cost is that a working dispatcher hides a dead
+  backup cron, while a disabled workflow is still caught by its state.
 
 ## Changing this repo
 
