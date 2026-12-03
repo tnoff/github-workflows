@@ -19,8 +19,8 @@
 
 | Name | Description | Required |
 | :--- | :---------- | :------: |
-| app_client_id | Client ID of the tnoff-ci GitHub App (CI_APP_CLIENT_ID). The Iv23li... form, NOT the numeric App ID -- create-github-app-token deprecated its `app-id` input in favour of `client-id`. The numeric ID is still what the ruleset bypass actor keys on, so both exist and they are not interchangeable. | yes |
-| app_private_key | Private key PEM of the tnoff-ci GitHub App (CI_APP_PRIVATE_KEY). | yes |
+| app_client_id | Client ID of the GitHub App that pushes the fold: the changelog App (CHANGELOG_APP_CLIENT_ID), the one named as a ruleset bypass actor. The Iv23li... form, NOT the numeric App ID -- create-github-app-token deprecated its `app-id` input in favour of `client-id`. The numeric ID is still what the ruleset bypass actor keys on, so both exist and they are not interchangeable. | yes |
+| app_private_key | Private key PEM of that App (CHANGELOG_APP_PRIVATE_KEY). | yes |
 
 ## Outputs
 
