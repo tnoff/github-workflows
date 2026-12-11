@@ -114,6 +114,25 @@ on:
         required: false
         type: boolean
         default: false
+      container_image:
+        description: >-
+          Run each tox leg inside this container image instead of setting
+          Python up on the runner. `{0}` is replaced with the matrix
+          interpreter (Actions has no replace(), so this is format()), e.g.
+          `ghcr.io/tnoff/ci-base-images:{0}`. The image
+          must already hold that Python, git, tox and whatever system packages
+          the suite needs, so when this is set setup-python, `extra_apt` and
+          `pip install tox` are all skipped (extra_apt is ignored, not
+          installed on top). The legs run as root with no sudo, so a
+          `pre_commands` that calls sudo needs adjusting. Empty (default) keeps
+          the runner-native path. The `discover` and `diff-cover` jobs always
+          run on the runner.
+
+          The .tox cache is keyed separately for container runs, because a
+          venv records the absolute path of the interpreter it was built with.
+        required: false
+        type: string
+        default: ''
       runner_labels:
         description: 'Runner labels as JSON array (e.g., ["self-hosted", "oke"])'
         required: false
@@ -188,6 +207,8 @@ jobs:
     runs-on: ${{ fromJson(inputs.runner_labels) }}
     permissions:
       contents: read
+    # `|| null` is load-bearing: an empty string is not "no container".
+    container: ${{ inputs.container_image != '' && format(inputs.container_image, matrix.python) || null }}
     strategy:
       # One failing interpreter should not hide the others.
       fail-fast: false
@@ -198,12 +219,13 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
 
       - name: Set up Python ${{ matrix.python }}
+        if: inputs.container_image == ''
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: ${{ matrix.python }}
 
       - name: Install system packages
-        if: inputs.extra_apt != ''
+        if: inputs.extra_apt != '' && inputs.container_image == ''
         env:
           EXTRA_APT: ${{ inputs.extra_apt }}
         run: |
@@ -260,7 +282,7 @@ jobs:
           # only the root one). One level, not `**`, so a restored .tox is
           # never hashed into its own key.
           key: >-
-            tox-${{ runner.os }}-${{ matrix.python }}-${{
+            tox-${{ runner.os }}${{ inputs.container_image != '' && '-ctr' || '' }}-${{ matrix.python }}-${{
             hashFiles('pyproject.toml', '*/pyproject.toml', 'tox.ini') }}
           # Deliberately NO restore-keys. tox-v1.1.0 had a prefix fallback, so a
           # dependency change restored the newest older .tox and tox "installed
@@ -275,6 +297,7 @@ jobs:
           # dependency, so equal keys mean equal declarations.
 
       - name: Install tox
+        if: inputs.container_image == ''
         run: pip install tox
 
       - name: Run tox
