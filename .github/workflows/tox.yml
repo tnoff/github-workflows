@@ -261,6 +261,9 @@ jobs:
 
       - name: Run pre-commands
         if: inputs.pre_commands != ''
+        # bash explicitly: a container job defaults to sh, and `pipefail` below
+        # is not valid in dash.
+        shell: bash
         env:
           PRE_COMMANDS: ${{ inputs.pre_commands }}
         run: |
@@ -301,6 +304,9 @@ jobs:
         run: pip install tox
 
       - name: Run tox
+        # bash explicitly: a container job defaults to sh, which has no
+        # `${PY//./}` and fails with "Bad substitution".
+        shell: bash
         env:
           PY: ${{ matrix.python }}
           WARM_ONLY: ${{ inputs.warm_only }}
