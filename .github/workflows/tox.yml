@@ -218,6 +218,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
 
+      - name: Trust the workspace
+        if: inputs.container_image != ''
+        # The legs run as root, but the runner owns the workspace directory, so
+        # any git call after checkout (a suite that fetches its PR base, say)
+        # dies with "dubious ownership", exit 128. actions/checkout only sets
+        # safe.directory in a temporary HOME for its own steps.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Set up Python ${{ matrix.python }}
         if: inputs.container_image == ''
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
@@ -261,6 +269,9 @@ jobs:
 
       - name: Run pre-commands
         if: inputs.pre_commands != ''
+        # bash explicitly: a container job defaults to sh, and `pipefail` below
+        # is not valid in dash.
+        shell: bash
         env:
           PRE_COMMANDS: ${{ inputs.pre_commands }}
         run: |
@@ -301,6 +312,9 @@ jobs:
         run: pip install tox
 
       - name: Run tox
+        # bash explicitly: a container job defaults to sh, which has no
+        # `${PY//./}` and fails with "Bad substitution".
+        shell: bash
         env:
           PY: ${{ matrix.python }}
           WARM_ONLY: ${{ inputs.warm_only }}
