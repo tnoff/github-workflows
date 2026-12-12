@@ -59,6 +59,7 @@ Per-workflow inputs, secrets and outputs are on the linked generated pages.
 | Images | [`docker-push`](workflows/docker-push.md) | Build and push to OCIR under a moving tag (`latest`, or `tag_override`) and an immutable short-SHA tag, one digest. Registry, namespace and repo name are plain inputs (a job output containing secret material is silently blanked by GitHub) | none |
 | Images | [`docker-build-check`](workflows/docker-build-check.md) | PR-time build with no push, then a secret scan of the built image | none |
 | Images | [`trigger-bump-dispatch`](workflows/trigger-bump-dispatch.md) | After a push, ask docker-apps to rewrite its image pin (see [bump contract](#image-bump-contract)) | none |
+| Mirror | [`mirror-dispatch`](workflows/mirror-dispatch.md) | After a push to the default branch, ask `fleet-mirror` to push this repo to its GitLab copy now (a `repository_dispatch` to this repo; see [fleet-mirror.md](fleet-mirror.md#mirroring-on-push)). Never fails the caller by default | none (App token) |
 | Images | [`docker-push-oidc`](workflows/docker-push-oidc.md) | `docker-push` with no stored OCIR credential: the job exchanges its GitHub OIDC token for an OCI session token, signs a request to the registry's token endpoint and logs in with the bearer token it returns. OCI picks the user from the run's `sub` and its policy scopes the push to named repos (tnoff/terraform#180). The caller job must grant `id-token: write`, which is why this is a separate file | `id-token: write` |
 | Images | [`ocir-push`](workflows/ocir-push.md) | Legacy image push driven by a `VERSION` file and OCI secrets; superseded by `docker-push` | none |
 | Release | [`bump-version`](workflows/bump-version.md) | Commit a version bump onto a PR branch; idempotent, skips fork PRs, peels its own prior bump (`X-Auto-Bump: version` trailer) on rebase. One `version_file`, or many via `version_files_command` (the consumer prints which files this PR needs bumped; all land in one commit) | none (App token) |
@@ -301,7 +302,7 @@ the newest `env_list` entry.
 |---|---|
 | `notify-failure.yml` | Per-repo `workflow_run` notifier template: Discord alert when any workflow on a non-PR event fails. Must exist on a repo's default branch to fire; each consumer carries its own copy |
 | `startup-failure-sweep.yml` | Hourly poll of every repo the `tnoff-ci` App can see for `startup_failure` runs, failed notifiers and dead `schedule:` workflows, which emit no event. Single instance, lives here |
-| `fleet-mirror.yml` | Hourly push of GitHub `main` to the frozen GitLab copies (read-only history); never force-pushes. See [fleet-mirror.md](fleet-mirror.md) |
+| `fleet-mirror.yml` | Hourly push, and on-demand per repo via `mirror-dispatch`, of GitHub `main` to the frozen GitLab copies (read-only history); never force-pushes. See [fleet-mirror.md](fleet-mirror.md) |
 | `self-ci.yml`, `self-scheduled.yml`, `self-release.yml`, `self-techdocs-publish.yml` | This repo's own PR checks, weekly Renovate, per-workflow releases and TechDocs. They call the library through local `./` paths so a PR is tested with its own edits |
 
 Scheduled GitHub cron slots are frequently dropped, so "hourly" workflows

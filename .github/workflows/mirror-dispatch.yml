@@ -1,0 +1,107 @@
+name: Mirror dispatch
+
+# Reusable workflow: after a push to a repo's default branch, ask fleet-mirror to
+# push THAT repo to its GitLab copy now, instead of waiting up to an hour for the
+# sweep. Modelled on trigger-bump-dispatch.
+#
+# ---------------------------------------------------------------------------
+# Why this dispatches instead of pushing
+# ---------------------------------------------------------------------------
+# The GitLab write token (GITLAB_MIRROR_TOKEN) lives on github-workflows only, on
+# purpose: one consumer is one copy to rotate. A caller that pushed to GitLab
+# itself would need that token in every repo. So the caller holds only the tnoff-ci
+# App credentials it already has, and sends a repository_dispatch; fleet-mirror.yml
+# (which holds the GitLab token) does the push, with `only` set to this repo.
+#
+# The hourly sweep stays as the backstop: it covers tags, new repos, and any
+# dispatch that was dropped. This workflow only shortens the lag.
+#
+# It never fails the caller by default: a missed dispatch costs at most an hour
+# of mirror lag, and must not fail a merge pipeline.
+
+on:
+  workflow_call:
+    inputs:
+      target_repo:
+        description: 'owner/repo that hosts fleet-mirror.yml'
+        required: false
+        type: string
+        default: 'tnoff/github-workflows'
+      fail_on_error:
+        description: >-
+          Whether a failed dispatch fails this workflow. Defaults false: the
+          hourly sweep mirrors the repo anyway, so a failed dispatch is only
+          extra lag.
+        required: false
+        type: boolean
+        default: false
+      runner_labels:
+        description: 'Runner labels as JSON array'
+        required: false
+        type: string
+        default: '["ubuntu-24.04"]'
+    secrets:
+      app_client_id:
+        description: >-
+          Client ID of the tnoff-ci App (the Iv23li... form, not the numeric App
+          ID).
+        required: true
+      app_private_key:
+        description: >-
+          Private key PEM of the tnoff-ci App. Needs Contents: write on the
+          TARGET repo, which is what the repository_dispatch API requires. The
+          App must be installed on the target as well as on the calling repo.
+        required: true
+
+jobs:
+  dispatch:
+    name: Dispatch mirror
+    runs-on: ${{ fromJson(inputs.runner_labels) }}
+    permissions:
+      contents: read
+    steps:
+      # Scoped to the TARGET repo: an installation token defaults to the calling
+      # repository, and the dispatch goes to github-workflows.
+      - name: Mint App token for the target
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ secrets.app_client_id }}
+          private-key: ${{ secrets.app_private_key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.target_repo }}
+
+      - name: Dispatch the mirror
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+          FAIL_ON_ERROR: ${{ inputs.fail_on_error }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+
+          fail() {
+            if [ "${FAIL_ON_ERROR}" = "true" ]; then
+              echo "::error::$1"
+              exit 1
+            fi
+            echo "::warning::$1 (not failing: the hourly sweep will mirror this repo)"
+            exit 0
+          }
+
+          # The bare repo name, which is what fleet-mirror's `only` filter and the
+          # GitLab project path both use.
+          repo="${SOURCE_REPO#*/}"
+          [ -n "${repo}" ] || fail "could not derive the repo name from ${SOURCE_REPO}"
+
+          echo "Dispatching mirror of ${repo} (${SOURCE_SHA:0:8}) to ${TARGET_REPO}"
+          if gh api "repos/${TARGET_REPO}/dispatches" \
+              --method POST \
+              --field event_type=mirror-repo \
+              --field "client_payload[repo]=${repo}" \
+              --field "client_payload[sha]=${SOURCE_SHA}"; then
+            echo "Dispatch accepted."
+          else
+            fail "repository_dispatch to ${TARGET_REPO} failed"
+          fi
