@@ -421,7 +421,8 @@ jobs:
             echo
             names=$(tr '\n' ' ' < "${unreadable}")
             echo "::error::Could not read a branch tip, so these were NOT mirrored: ${names}"
-            echo "::error::Usually a transient API error that the next run clears. If it repeats for one repo, check its GitLab project."
+            echo "::error::Usually a transient API error that the next run clears."
+            echo "::error::If it repeats for one repo, check that repo's GitLab project."
             failed=1
           fi
           [ "${failed}" -eq 0 ] || exit 1
