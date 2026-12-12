@@ -16,15 +16,38 @@ This page records how to operate it and what it depends on.
 
 | | |
 |---|---|
-| Schedule | Hourly (`17 * * * *`), plus manual `workflow_dispatch` |
+| Triggers | Hourly (`17 * * * *`) for the whole fleet; a `repository_dispatch` of type `mirror-repo` (from [`mirror-dispatch`](workflows/mirror-dispatch.md), sent by a repo's push-to-`main` workflow) for one repo; manual `workflow_dispatch` |
 | Reads | Every repo in the GitHub account, through a short-lived `tnoff-ci` App installation token |
 | Writes | The matching project in the GitLab group `tnoff-projects`, as the `tnoff-ci` service account |
-| Concurrency | One run at a time (`group: fleet-mirror`), never cancelled mid-push |
+| Concurrency | One run at a time per group, never cancelled mid-push: `fleet-mirror-<repo>` for a dispatch, `fleet-mirror-sweep` for everything else. A single global group would keep only the newest pending run and drop the rest of a burst of dispatches |
 | Failure | A non-fast-forward or rejected push fails the run and is reported; it is never resolved by force-pushing |
 
 A GitLab project is mirrored only if it has no enabled remote mirror of its own,
 has a GitHub counterpart, and its default branch is a strict ancestor of
 GitHub's. Everything else is skipped or fails loudly.
+
+## Mirroring on push
+
+A repo can ask for its own mirror right after a merge instead of waiting up to an hour. Its
+`mirror.yml` caller runs on push to the default branch and calls
+[`mirror-dispatch`](workflows/mirror-dispatch.md), which sends a `repository_dispatch` of type
+`mirror-repo` with `client_payload.repo` set. `fleet-mirror.yml` then runs with `only` set to that
+repo and `dry_run=false`, so the lag drops from up to an hour to a minute or two.
+
+- The GitLab token stays on this repo only. The caller holds just the `tnoff-ci` App credentials
+  it already has for tagging and bump dispatch (`Contents: write` on this repo, which is what
+  `repository_dispatch` needs).
+- The payload is untrusted input: it reaches the script only through an environment variable, is
+  checked against `^[A-Za-z0-9._-]+$`, and a dispatch with no repo fails instead of becoming a full
+  sweep.
+- The caller never fails a merge: `fail_on_error` defaults to false, and the hourly sweep mirrors
+  the repo anyway. The sweep also remains the only thing that mirrors tags, new repos and repos
+  with no caller.
+- The changelog fold commit lands a second push on repos that use `assemble-changelog`, so those
+  dispatch twice. The second run is a no-op or a fast-forward.
+- Known edge: a per-repo run and the sweep can overlap on one repo. If one of them tries to push an
+  older tip after the other pushed a newer one, git rejects it as a non-fast-forward and the run
+  reports a failure. Nothing is lost and the next run is clean.
 
 ## Credentials
 

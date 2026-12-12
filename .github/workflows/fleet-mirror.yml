@@ -75,6 +75,11 @@ on:
     # the fleet lands ~26 commits a day, so a daily sweep would lose a working
     # day's worth and an hourly one loses about one commit.
     - cron: '17 * * * *'
+  # Sent by mirror-dispatch.yml from a repo's own push-to-main workflow, with
+  # client_payload.repo set. Mirrors that one repo now instead of at the next
+  # sweep. The sweep still runs and still backstops anything this misses.
+  repository_dispatch:
+    types: [mirror-repo]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -94,7 +99,13 @@ permissions:
 concurrency:
   # Two sweeps pushing the same refs is harmless but the second one's report is
   # noise. Never cancel a run mid-push.
-  group: fleet-mirror
+  #
+  # Per repo for a dispatch, one shared `sweep` group for everything else. A single
+  # global group would keep only the NEWEST pending run, so a burst of merges across
+  # repos would silently drop all but one of the queued dispatches. Per repo, a
+  # second pending dispatch for the same repo replaces the first, which is fine: the
+  # push sends the current tip either way.
+  group: fleet-mirror-${{ github.event_name == 'repository_dispatch' && github.event.client_payload.repo || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
@@ -133,12 +144,29 @@ jobs:
           GITLAB_TOKEN: ${{ secrets.GITLAB_MIRROR_TOKEN }}
           GITLAB_GROUP: tnoff-projects
           GITHUB_OWNER: tnoff
-          # A scheduled run is the real thing; a hand-dispatched one defaults to
-          # reporting only, so "just show me" is the safe default to type.
-          DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
-          ONLY: ${{ inputs.only }}
+          # Scheduled and repository_dispatch runs are the real thing; a
+          # hand-dispatched one defaults to reporting only, so "just show me" is
+          # the safe default to type.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+          # From the payload on a repository_dispatch, which is attacker-shaped
+          # input: it only ever reaches the shell through this env var, and the
+          # script checks its shape before use.
+          ONLY: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.repo || inputs.only }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
+
+          # A repo name is letters, digits, dot, underscore and hyphen. Anything else
+          # is not one, and a dispatch with no repo must not silently become a full
+          # sweep: that is what the schedule is for.
+          if [ "${EVENT}" = "repository_dispatch" ] && [ -z "${ONLY}" ]; then
+            echo "::error::repository_dispatch without client_payload.repo"
+            exit 1
+          fi
+          if [ -n "${ONLY}" ] && ! printf '%s' "${ONLY}" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "::error::'only' is not a valid repo name"
+            exit 1
+          fi
 
           if [ -z "${GITLAB_TOKEN}" ]; then
             echo "::error::GITLAB_MIRROR_TOKEN is unset. terraform/infra/repos.tf writes it (module.github_workflows)."
