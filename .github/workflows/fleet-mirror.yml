@@ -42,6 +42,18 @@ name: Fleet mirror
 #                               either a still-GitLab-canonical repo or real
 #                               divergence, and both need a human. FAIL, loudly.
 #
+# TWO CASES ARE NOT THE ABOVE:
+#
+#   - GitLab project has NO branches (a repo terraform just created) -> SEED it.
+#     There is no tip to be an ancestor of and nothing in the destination to
+#     overwrite, so the ancestor test does not apply. GitLab keeps reporting
+#     default_branch on an empty project, which is why this cannot be detected
+#     from the project listing; the branches are listed instead. mcp-local and
+#     s3-client sat unseeded behind a green run for about twelve weeks before
+#     this existed.
+#   - a tip that cannot be read for any other reason -> UNREADABLE, which FAILS
+#     the run. It used to be a quiet `skip`, which is how the above went unseen.
+#
 # NEVER FORCE-PUSHES. The old mirror ran with keep_divergent_refs = false and
 # clobbered whatever GitHub had; this must not inherit that. A non-fast-forward
 # is the signal that someone wrote to GitLab, which is exactly the thing worth
@@ -191,6 +203,7 @@ jobs:
 
           summary=$(mktemp)
           diverged=$(mktemp)
+          unreadable=$(mktemp)
 
           # Archived projects are excluded: cl-calculator's GitHub side is
           # archived and cannot be written to anyway.
@@ -276,11 +289,39 @@ jobs:
             # DIVERGED that way, none of which were.
             [ "${gl_sha}" = "null" ] && gl_sha=""
             [ "${gh_sha}" = "null" ] && gh_sha=""
-            if [ -z "${gl_sha}" ] || [ -z "${gh_sha}" ]; then
-              printf '%-26s skip  (could not read both tips)\n' "${path}" | tee -a "${summary}"
+
+            # An unreadable tip is a FAILURE, not a skip. It used to be a quiet
+            # `skip`, and two repos (mcp-local, s3-client) sat in that state for
+            # about twelve weeks behind a green run: their GitLab projects were
+            # empty, which GitLab reports with default_branch still set, so the
+            # empty-repo guard above never fired and the branch read 404'd.
+            if [ -z "${gh_sha}" ]; then
+              printf '%-26s UNREADABLE (cannot read the GitHub tip of %s)\n' \
+                "${path}" "${gh_default}" | tee -a "${summary}"
+              echo "${path}" >> "${unreadable}"
               continue
             fi
-            if [ "${gl_sha}" = "${gh_sha}" ]; then
+
+            # Empty GitLab project: no branch to compare against, so there is no
+            # ancestor test to run. Seeding is safe because there is nothing in
+            # the destination to overwrite. It is only done when the project has
+            # NO branches at all (listed, not inferred from one 404), so a
+            # missing default branch on a project that has others is still
+            # reported, not seeded over.
+            gl_empty=false
+            if [ -z "${gl_sha}" ]; then
+              if branches=$(gl_api "projects/${enc}/repository/branches?per_page=1" 2>/dev/null) \
+                 && [ "$(printf '%s' "${branches}" | jq 'length')" = "0" ]; then
+                gl_empty=true
+              else
+                printf '%-26s UNREADABLE (cannot read the GitLab tip of %s, and the project is not empty)\n' \
+                  "${path}" "${gl_default}" | tee -a "${summary}"
+                echo "${path}" >> "${unreadable}"
+                continue
+              fi
+            fi
+
+            if [ "${gl_empty}" = "false" ] && [ "${gl_sha}" = "${gh_sha}" ]; then
               printf '%-26s ok    (in sync at %s)\n' "${path}" "${gl_sha:0:8}" | tee -a "${summary}"
               continue
             fi
@@ -292,12 +333,19 @@ jobs:
             #
             # One call, both answers. Asking twice would also open a window
             # where the tip moves between the two questions.
-            if ! compare=$(gh api "repos/${GITHUB_OWNER}/${path}/compare/${gl_sha}...${gh_sha}" \
-                 --jq '[.status, (.ahead_by | tostring)] | @tsv' 2>/dev/null); then
-              compare=$(printf 'unknown\t?')
+            if [ "${gl_empty}" = "true" ]; then
+              # Seeding: nothing in GitLab to be ahead of.
+              status=ahead
+              ahead="all"
+              gl_sha="(empty)"
+            else
+              if ! compare=$(gh api "repos/${GITHUB_OWNER}/${path}/compare/${gl_sha}...${gh_sha}" \
+                   --jq '[.status, (.ahead_by | tostring)] | @tsv' 2>/dev/null); then
+                compare=$(printf 'unknown\t?')
+              fi
+              status=${compare%%$'\t'*}
+              ahead=${compare##*$'\t'}
             fi
-            status=${compare%%$'\t'*}
-            ahead=${compare##*$'\t'}
 
             if [ "${status}" != "ahead" ]; then
               printf '%-26s DIVERGED (compare=%s gitlab=%s github=%s)\n' \
@@ -307,8 +355,13 @@ jobs:
             fi
 
             if [ "${DRY_RUN}" = "true" ]; then
-              printf '%-26s would push %s commits (%s -> %s)\n' \
-                "${path}" "${ahead}" "${gl_sha:0:8}" "${gh_sha:0:8}" | tee -a "${summary}"
+              if [ "${gl_empty}" = "true" ]; then
+                printf '%-26s would seed the empty GitLab project at %s\n' \
+                  "${path}" "${gh_sha:0:8}" | tee -a "${summary}"
+              else
+                printf '%-26s would push %s commits (%s -> %s)\n' \
+                  "${path}" "${ahead}" "${gl_sha:0:8}" "${gh_sha:0:8}" | tee -a "${summary}"
+              fi
               continue
             fi
 
@@ -328,8 +381,13 @@ jobs:
                  "https://tnoff-ci:${GITLAB_TOKEN}@gitlab.com/${GITLAB_GROUP}/${path}.git" \
                  "refs/heads/${gh_default}:refs/heads/${gl_default}" \
                  "refs/tags/*:refs/tags/*" > "${work}/push.log" 2>&1; then
-              printf '%-26s pushed %s commits (%s -> %s)\n' \
-                "${path}" "${ahead}" "${gl_sha:0:8}" "${gh_sha:0:8}" | tee -a "${summary}"
+              if [ "${gl_empty}" = "true" ]; then
+                printf '%-26s seeded the empty GitLab project at %s\n' \
+                  "${path}" "${gh_sha:0:8}" | tee -a "${summary}"
+              else
+                printf '%-26s pushed %s commits (%s -> %s)\n' \
+                  "${path}" "${ahead}" "${gl_sha:0:8}" "${gh_sha:0:8}" | tee -a "${summary}"
+              fi
             else
               printf '%-26s PUSH FAILED (%s -> %s)\n' \
                 "${path}" "${gl_sha:0:8}" "${gh_sha:0:8}" | tee -a "${summary}"
@@ -351,13 +409,23 @@ jobs:
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
 
+          failed=0
           if [ -s "${diverged}" ]; then
             echo
             names=$(tr '\n' ' ' < "${diverged}")
             echo "::error::GitLab holds commits GitHub does not, or a push was rejected: ${names}"
             echo "::error::Resolve by hand. This job will not force-push."
-            exit 1
+            failed=1
           fi
+          if [ -s "${unreadable}" ]; then
+            echo
+            names=$(tr '\n' ' ' < "${unreadable}")
+            echo "::error::Could not read a branch tip, so these were NOT mirrored: ${names}"
+            echo "::error::Usually a transient API error that the next run clears."
+            echo "::error::If it repeats for one repo, check that repo's GitLab project."
+            failed=1
+          fi
+          [ "${failed}" -eq 0 ] || exit 1
 
           echo
           echo "fleet-mirror: done"

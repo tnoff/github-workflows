@@ -26,6 +26,18 @@ A GitLab project is mirrored only if it has no enabled remote mirror of its own,
 has a GitHub counterpart, and its default branch is a strict ancestor of
 GitHub's. Everything else is skipped or fails loudly.
 
+Two states are handled separately:
+
+| State | What happens |
+|---|---|
+| The GitLab project has **no branches** (a repo terraform just created) | It is **seeded**: the GitHub default branch and tags are pushed with no ancestor test, since there is nothing in the destination to overwrite. This needs no manual first push. GitLab keeps reporting a `default_branch` on an empty project, so emptiness is checked by listing branches, not from the project listing |
+| A branch tip **cannot be read** for any other reason | `UNREADABLE`, and the run **fails**. It used to be a quiet `skip`, which let two repos sit unmirrored for about twelve weeks behind a green run. A transient API error clears on the next run; one that repeats for a single repo means its GitLab project needs a look |
+
+`skip` lines remain only for the cases that are meant: no GitHub counterpart (for example
+`claude-skills`, which only exists on GitLab), a GitLab-side push mirror, or a GitHub repo the
+`tnoff-ci` App cannot see (for example the private `terraform` and `oke-gitops`, which the sweep
+reports as `no GitHub repo`).
+
 ## Mirroring on push
 
 A repo can ask for its own mirror right after a merge instead of waiting up to an hour. Its
