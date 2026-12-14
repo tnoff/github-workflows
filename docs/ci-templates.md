@@ -68,7 +68,7 @@ Per-workflow inputs, secrets and outputs are on the linked generated pages.
 | Release | [`assemble-changelog`](workflows/assemble-changelog.md) | Fold `changelog.d/*.md` fragments into `CHANGELOG.md` and push; pairs with `tag`'s `gate_on_fragments`. Several packages with their own version file and changelog fold in one commit via `version_files_command` | none (App token) |
 | Quality | [`pre-commit`](workflows/pre-commit.md) | Run all hooks (`language: system` hooks need their binary installed another way; `docker_image` hooks work) | none |
 | Quality | [`tox`](workflows/tox.md) | Discover `py<X><Y>` tox envs into a matrix plus a diff-cover gate; the trailing `result` job is the one stable name to require in a ruleset | none |
-| Quality | [`spellcheck`](workflows/spellcheck.md) | `pyspelling`; the caller commits the config | none |
+| Quality | [`spellcheck`](workflows/spellcheck.md) | `pyspelling`; the caller commits the config. Optional `container_image` runs it in a prebuilt image (tnoff/ci-base-images `:spellcheck`) instead of installing aspell and pyspelling | none |
 | Quality | [`trufflehog`](workflows/trufflehog.md) | Verified-secret scan: PR commits on `pull_request`, full history otherwise | none |
 | Quality | [`codeql`](workflows/codeql.md) | CodeQL SAST, results to the caller's code-scanning alerts (private repos need Advanced Security) | `security-events: write` |
 | Quality | [`coverage-store`](workflows/coverage-store.md) / [`coverage-check`](workflows/coverage-check.md) | Legacy pytest-coverage baseline artifact and PR comparison (diff-cover gate); `tox` covers this now | `check`: `actions: read`, `pull-requests: write` |

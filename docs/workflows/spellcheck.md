@@ -10,5 +10,6 @@
 | allow_fork_prs | Allow fork PRs to run this workflow (set false for self-hosted runners) | `boolean` | `true` | no |
 | aspell_packages | apt packages providing the dictionaries pyspelling needs | `string` | `aspell aspell-en` | no |
 | config | Path to the pyspelling config | `string` | `.spellcheck/spellcheck.yml` | no |
+| container_image | Run the job inside this container image instead of installing aspell and pyspelling on the runner, e.g. the `spellcheck` tag of tnoff/ci-base-images in OCIR. The image must already hold git, aspell with the dictionary the config uses, and pyspelling, so when this is set setup-python, `aspell_packages` and `pip install pyspelling` are all skipped (`aspell_packages` is ignored, not installed on top). The job runs as root with no sudo. The ci-base-images image is amd64 only, so do not combine it with an arm64 runner. Empty (default) keeps the runner-native path. | `string` | `` | no |
 | name | pyspelling --name (the matrix entry in the config) | `string` | `Markdown` | no |
 | runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
