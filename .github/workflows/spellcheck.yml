@@ -3,9 +3,10 @@ name: Spellcheck
 # Reusable workflow: run pyspelling against a project's spellcheck config.
 #
 # Ported from the now-deleted GitLab template /gitlab/spellcheck.yml, which ran on the pre-baked
-# $CI_SPELLCHECK_IMAGE. That image is retired with ci-base-images; aspell comes
-# from apt and pyspelling from pip, which together take a few seconds on a
-# hosted runner and need no registry, no cleanup CronJob and no pull secret.
+# $CI_SPELLCHECK_IMAGE. By default aspell comes from apt and pyspelling from
+# pip, which together measured 22-27s on a hosted runner (30 days of step
+# timings, December 2026), off the critical path because spellcheck runs beside
+# tox. `container_image` swaps that for a prebuilt image, see tnoff/ci-base-images.
 #
 # The consumer must commit a pyspelling config at `config` that defines the
 # matrix entry named by `name`.
@@ -28,6 +29,20 @@ on:
         required: false
         type: string
         default: 'aspell aspell-en'
+      container_image:
+        description: >-
+          Run the job inside this container image instead of installing aspell
+          and pyspelling on the runner, e.g. the `spellcheck` tag of
+          tnoff/ci-base-images in OCIR. The image must already hold git, aspell
+          with the dictionary the config uses, and pyspelling, so when this is
+          set setup-python, `aspell_packages` and `pip install pyspelling` are
+          all skipped (`aspell_packages` is ignored, not installed on top). The
+          job runs as root with no sudo. The ci-base-images image is amd64
+          only, so do not combine it with an arm64 runner. Empty (default)
+          keeps the runner-native path.
+        required: false
+        type: string
+        default: ''
       runner_labels:
         description: 'Runner labels as JSON array (e.g., ["self-hosted", "oke"])'
         required: false
@@ -49,26 +64,67 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
+    # `|| null` is load-bearing: an empty string is not "no container".
+    container: ${{ inputs.container_image != '' && inputs.container_image || null }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
 
+      - name: Trust the workspace
+        if: inputs.container_image != ''
+        # The job runs as root, but the runner owns the workspace directory, so
+        # any git call after checkout dies with "dubious ownership", exit 128.
+        # actions/checkout only sets safe.directory in a temporary HOME for its
+        # own steps. A container job defaults to sh, hence bash.
+        shell: bash
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Set up Python
+        if: inputs.container_image == ''
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: '3.x'
 
-      - name: Install aspell and pyspelling
+      - name: Install aspell
+        if: inputs.container_image == ''
         env:
           ASPELL_PACKAGES: ${{ inputs.aspell_packages }}
         run: |
-          sudo apt-get update -qq
-          # Intentionally unquoted: a space-separated package list.
+          set -euo pipefail
+          # Bounded and retried, the same wrapper as tox.yml's apt step: this
+          # step had no timeout, and a stalled mirror download holds the job
+          # until it times out (about 5% of tox's apt steps took over two
+          # minutes in November 2026, the worst 39).
+          #
+          # Acquire::*::Timeout is an idle timeout, so a stalled connection
+          # fails fast and Acquire::Retries retries it; `timeout` is the
+          # backstop for a hang those do not cover. Output is -q, not -qq, so a
+          # slow run leaves the mirror and package it stalled on in the log.
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if sudo timeout 300 "$@"; then
+                return 0
+              fi
+              echo "::warning::attempt ${attempt} of '$*' failed or timed out"
+              # A killed apt-get can leave dpkg half-configured.
+              sudo dpkg --configure -a || true
+              sleep $((attempt * 10))
+            done
+            return 1
+          }
+          retry apt-get update -q "${apt_opts[@]}"
+          # Intentionally unquoted: ASPELL_PACKAGES is a space-separated package list.
           # shellcheck disable=SC2086
-          sudo apt-get install -y -qq $ASPELL_PACKAGES
-          pip install pyspelling
+          retry apt-get install -y -q "${apt_opts[@]}" $ASPELL_PACKAGES
+
+      - name: Install pyspelling
+        if: inputs.container_image == ''
+        run: pip install pyspelling
 
       - name: Run pyspelling
+        shell: bash
         env:
           CONFIG: ${{ inputs.config }}
           NAME: ${{ inputs.name }}
