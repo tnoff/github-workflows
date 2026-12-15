@@ -69,11 +69,17 @@ jobs:
             # last tag of ANY workflow, which is mostly other workflows' changes.
             prev=$(git tag --list "${name}-v*" --sort=-v:refname | head -n 1)
             notes=$(mktemp)
+            # A composite action `action-<short>` lives in actions/<short>/; a workflow in
+            # .github/workflows/<name>.yml.
+            case "${name}" in
+              action-*) src="actions/${name#action-}" ;;
+              *) src=".github/workflows/${name}.yml" ;;
+            esac
             if [ -n "${prev}" ]; then
-              git log --format='- %s (%h)' "${prev}..HEAD" -- ".github/workflows/${name}.yml" > "${notes}"
+              git log --format='- %s (%h)' "${prev}..HEAD" -- "${src}" > "${notes}"
             fi
             if [ ! -s "${notes}" ]; then
-              echo "Release of \`${name}.yml\`." > "${notes}"
+              echo "Release of \`${src}\`." > "${notes}"
             fi
             git tag "${tag}"
             git push origin "${tag}"

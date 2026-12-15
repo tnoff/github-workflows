@@ -8,10 +8,21 @@ set -euo pipefail
 BASE="${1:?usage: check-versions.sh <base-ref>}"
 status=0
 
+# A reusable workflow is versions/<name>.version; a composite action actions/<short>/action.yml is
+# versions/action-<short>.version.
+targets=()
 for wf in .github/workflows/*.yml; do
   grep -q '^  workflow_call:' "${wf}" || continue
-  name=$(basename "${wf}" .yml)
-  vfile="versions/${name}.version"
+  targets+=("${wf}|versions/$(basename "${wf}" .yml).version")
+done
+for act in actions/*/action.yml; do
+  [ -f "${act}" ] || continue
+  targets+=("${act}|versions/action-$(basename "$(dirname "${act}")").version")
+done
+
+for target in "${targets[@]}"; do
+  wf="${target%%|*}"
+  vfile="${target#*|}"
 
   if [ ! -f "${vfile}" ]; then
     echo "::error file=${wf}::missing ${vfile} (new reusable workflows start at 1.0.0)"
