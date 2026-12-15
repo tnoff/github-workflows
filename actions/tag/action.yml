@@ -1,0 +1,89 @@
+name: Tag a version
+description: >-
+  Tags the checked-out commit with the version in the version file and pushes the tag, unless it already
+  exists. Composite form of the tag reusable workflow, for a job that assembled the changelog first, so
+  the commit it tags is the fold commit and there is no deferral to a second run.
+
+# The job needs `contents: write` and the repository checked out with `fetch-depth: 0` and
+# `persist-credentials: false`. Run it after the assemble-changelog action in the same job.
+# The tag is pushed with the tnoff-ci App, whose pushes the branch ruleset lets through.
+
+inputs:
+  app_client_id:
+    description: 'Client ID of the tnoff-ci App (CI_APP_CLIENT_ID). The Iv23li... form, NOT the numeric App ID.'
+    required: true
+  app_private_key:
+    description: 'Private key PEM of the tnoff-ci App (CI_APP_PRIVATE_KEY)'
+    required: true
+  version_file:
+    description: 'Path to the version file'
+    required: false
+    default: 'VERSION'
+  version_file_type:
+    description: "File type: 'plain' or 'json'"
+    required: false
+    default: 'plain'
+  version_json_key:
+    description: 'Key holding the version when version_file_type is json'
+    required: false
+    default: 'version'
+
+outputs:
+  version:
+    description: 'The version tag, e.g. v1.2.3'
+    value: ${{ steps.tag.outputs.version }}
+  tag_created:
+    description: "'true' when this step created the tag"
+    value: ${{ steps.tag.outputs.tag_created }}
+  tag_exists:
+    description: "'true' when the tag already existed"
+    value: ${{ steps.tag.outputs.tag_exists }}
+
+runs:
+  using: composite
+  steps:
+    - name: Mint App token
+      id: app-token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+      with:
+        client-id: ${{ inputs.app_client_id }}
+        private-key: ${{ inputs.app_private_key }}
+
+    - name: Tag
+      id: tag
+      shell: bash
+      env:
+        TOKEN: ${{ steps.app-token.outputs.token }}
+        VERSION_FILE: ${{ inputs.version_file }}
+        VERSION_FILE_TYPE: ${{ inputs.version_file_type }}
+        VERSION_JSON_KEY: ${{ inputs.version_json_key }}
+      run: |
+        set -euo pipefail
+        git remote set-url origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+        emit() {
+          {
+            echo "version=${1}"
+            echo "tag_created=${2}"
+            echo "tag_exists=${3}"
+          } >> "$GITHUB_OUTPUT"
+        }
+
+        if [ "${VERSION_FILE_TYPE}" = "json" ]; then
+          VERSION="v$(jq -r --arg key "${VERSION_JSON_KEY}" '.[$key]' "${VERSION_FILE}" | tr -d '[:space:]')"
+        else
+          VERSION="v$(tr -d '[:space:]' < "${VERSION_FILE}")"
+        fi
+
+        if git ls-remote --tags origin "refs/tags/${VERSION}" | grep -q .; then
+          echo "Tag ${VERSION} already exists -- skipping"
+          emit "${VERSION}" "false" "true"
+          exit 0
+        fi
+
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git tag "${VERSION}"
+        git push origin "${VERSION}"
+        echo "Tag ${VERSION} created"
+        emit "${VERSION}" "true" "false"

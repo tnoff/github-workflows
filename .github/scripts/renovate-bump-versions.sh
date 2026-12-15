@@ -13,10 +13,16 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-git diff --name-only HEAD -- '.github/workflows/*.yml' | while read -r wf; do
-  [ -f "${wf}" ] || continue  # deleted workflow
-  grep -q '^  workflow_call:' "${wf}" || continue
-  name=$(basename "${wf}" .yml)
+git diff --name-only HEAD -- '.github/workflows/*.yml' 'actions/*/action.yml' | while read -r wf; do
+  [ -f "${wf}" ] || continue  # deleted workflow or action
+  case "${wf}" in
+    actions/*/action.yml)
+      # composite action actions/<short>/action.yml -> versions/action-<short>.version
+      name="action-$(basename "$(dirname "${wf}")")" ;;
+    *)
+      grep -q '^  workflow_call:' "${wf}" || continue
+      name=$(basename "${wf}" .yml) ;;
+  esac
   vfile="versions/${name}.version"
 
   if [ ! -f "${vfile}" ]; then

@@ -1,0 +1,155 @@
+name: Check workflow contracts
+description: >-
+  Fails when a `uses:` in the caller's workflows passes inputs or secrets the pinned callee does not
+  declare, or omits a required one. Composite form of the check-workflow-contracts reusable workflow:
+  the same script, as steps, so it can share a job with other checks.
+
+# The job must have checked out the repository first. Needs `gh` (authenticated through `github_token`)
+# and Python with PyYAML, both preinstalled on GitHub-hosted Ubuntu runners.
+
+inputs:
+  workflow_dir:
+    description: 'Directory containing the workflow files to check'
+    required: false
+    default: '.github/workflows'
+  github_token:
+    description: 'Token `gh` uses to read the callees at their pinned SHAs'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  violations_found:
+    description: 'Whether any contract mismatch was detected (true/false)'
+    value: ${{ steps.check.outputs.violations_found }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check contracts
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        WORKFLOW_DIR: ${{ inputs.workflow_dir }}
+      run: |
+        set -euo pipefail
+        python3 - <<'PYEOF'
+        import base64
+        import os
+        import re
+        import subprocess
+        import sys
+
+        import yaml
+
+        CALL = re.compile(
+            r"^(?P<owner>[^/]+)/(?P<repo>[^/]+)/"
+            r"(?P<path>\.github/workflows/[^@]+)@(?P<ref>[0-9a-f]{40})$"
+        )
+        cache = {}
+
+
+        def fetch(owner, repo, path, ref):
+            """The callee AS PINNED. Reading the callee's default branch instead
+            would pass on exactly the mismatch this exists to catch."""
+            key = (owner, repo, path, ref)
+            if key not in cache:
+                proc = subprocess.run(
+                    ["gh", "api", f"repos/{owner}/{repo}/contents/{path}?ref={ref}",
+                     "--jq", ".content"],
+                    capture_output=True, text=True,
+                )
+                # Branch on the exit status. gh writes its errors to stdout as
+                # well as stderr, so testing for empty output would read a 404
+                # body as a workflow file.
+                cache[key] = (
+                    None if proc.returncode != 0
+                    else yaml.safe_load(base64.b64decode(proc.stdout))
+                )
+            return cache[key]
+
+
+        def declarations(doc):
+            # PyYAML parses the bare key `on` as the boolean True.
+            trig = {}
+            for k in (True, "on"):
+                if isinstance(doc, dict) and k in doc:
+                    trig = doc[k] or {}
+                    break
+            call = (trig or {}).get("workflow_call") or {}
+            ins = call.get("inputs") or {}
+            secs = call.get("secrets") or {}
+            req = lambda d: {k for k, v in d.items() if isinstance(v, dict) and v.get("required")}
+            return set(ins), set(secs), req(ins), req(secs)
+
+
+        wfdir = os.environ["WORKFLOW_DIR"]
+        problems = []
+        checked = 0
+
+        for name in sorted(os.listdir(wfdir)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            with open(os.path.join(wfdir, name)) as fh:
+                doc = yaml.safe_load(fh)
+            for job_id, job in ((doc or {}).get("jobs") or {}).items():
+                if not isinstance(job, dict) or not isinstance(job.get("uses"), str):
+                    continue
+                m = CALL.match(job["uses"])
+                if not m:
+                    continue  # local ./ call, or a tag rather than a SHA
+                checked += 1
+                callee = fetch(m["owner"], m["repo"], m["path"], m["ref"])
+                short = f"{m['path'].rsplit('/', 1)[-1]}@{m['ref'][:7]}"
+                if callee is None:
+                    problems.append(f"{name} :: {job_id} :: cannot resolve {short}")
+                    continue
+
+                ins, secs, req_in, req_sec = declarations(callee)
+                given_in = set((job.get("with") or {}))
+                raw_secrets = job.get("secrets")
+                inherit = raw_secrets == "inherit"
+                given_sec = set() if inherit or not isinstance(raw_secrets, dict) else set(raw_secrets)
+
+                for k in sorted(given_in - ins):
+                    problems.append(f"{name} :: {job_id} :: passes input `{k}`, not declared by {short}")
+                for k in sorted(given_sec - secs):
+                    problems.append(f"{name} :: {job_id} :: passes secret `{k}`, not declared by {short}")
+                for k in sorted(req_in - given_in):
+                    problems.append(f"{name} :: {job_id} :: required input `{k}` of {short} not passed")
+                if not inherit:
+                    for k in sorted(req_sec - given_sec):
+                        problems.append(f"{name} :: {job_id} :: required secret `{k}` of {short} not passed")
+
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        out = os.environ.get("GITHUB_OUTPUT")
+
+        def write(path, text):
+            if path:
+                with open(path, "a") as fh:
+                    fh.write(text)
+
+        if problems:
+            for p in problems:
+                print(f"  {p}")
+                print(f"::error::workflow contract mismatch: {p}")
+            write(summary,
+                  "## Workflow Contract Check Failed\n\n"
+                  f"{len(problems)} mismatch(es) across {checked} pinned call(s). "
+                  "Each one fails the calling workflow at STARTUP -- no job runs, "
+                  "no check reports, and no `workflow_run` event fires, so nothing "
+                  "downstream can see it.\n\n```\n" + "\n".join(problems) + "\n```\n\n"
+                  "Fix by matching the caller to the callee at the pinned SHA. If a "
+                  "name was renamed upstream, rename and re-pin in the SAME commit: "
+                  "an automated pin bump moves one side of the contract and cannot "
+                  "move the other.\n")
+            write(out, "violations_found=true\n")
+            sys.exit(1)
+
+        print(f"All {checked} pinned reusable-workflow call(s) match their callee's declarations.")
+        write(summary,
+              "## Workflow Contract Check Passed\n\n"
+              f"All {checked} pinned reusable-workflow call(s) match their callee's "
+              "declared inputs and secrets.\n")
+        write(out, "violations_found=false\n")
+        PYEOF

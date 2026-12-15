@@ -71,13 +71,14 @@
       "currentValueTemplate": "main"
     },
     {
-      "description": "Per-workflow versions for tnoff/github-workflows pins (#95). Each reusable workflow is tagged `<name>-vX.Y.Z` independently, and a consumer pins `uses: .../<name>.yml@<sha>  # <name>-vX.Y.Z`. This reads the workflow name and the version comment, looks up only that workflow's tags, and moves the SHA and comment together -- so a commit to one workflow no longer opens a PR in every repo that calls any other. The untagged manager above tracked the head of main, which moved on every commit here.",
+      "description": "Per-workflow versions for tnoff/github-workflows pins (#95). Each reusable workflow is tagged `<name>-vX.Y.Z` independently, and a consumer pins `uses: .../<name>.yml@<sha>  # <name>-vX.Y.Z`. This reads the workflow name and the version comment, looks up only that workflow's tags, and moves the SHA and comment together -- so a commit to one workflow no longer opens a PR in every repo that calls any other. The second pattern does the same for composite actions: `uses: tnoff/github-workflows/actions/<short>@<sha>  # action-<short>-vX.Y.Z`, tagged `action-<short>-vX.Y.Z` (the `action-` prefix keeps those tags apart from a workflow of the same short name). The untagged manager above tracked the head of main, which moved on every commit here.",
       "customType": "regex",
       "fileMatch": [
         "^\\.github/workflows/[^/]+\\.ya?ml$"
       ],
       "matchStrings": [
-        "uses:\\s+tnoff/github-workflows/\\.github/workflows/(?<depName>[a-z0-9-]+)\\.ya?ml@(?<currentDigest>[a-f0-9]{40})[ \\t]+#[ \\t]*[a-z0-9-]+-(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+        "uses:\\s+tnoff/github-workflows/\\.github/workflows/(?<depName>[a-z0-9-]+)\\.ya?ml@(?<currentDigest>[a-f0-9]{40})[ \\t]+#[ \\t]*[a-z0-9-]+-(?<currentValue>v\\d+\\.\\d+\\.\\d+)",
+        "uses:\\s+tnoff/github-workflows/actions/[a-z0-9-]+@(?<currentDigest>[a-f0-9]{40})[ \\t]+#[ \\t]*(?<depName>action-[a-z0-9-]+?)-(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
       ],
       "packageNameTemplate": "tnoff/github-workflows",
       "datasourceTemplate": "github-tags",
