@@ -1,0 +1,241 @@
+name: Assemble changelog
+description: >-
+  Folds pending changelog fragments into the changelog, commits and pushes the result to the branch. Composite
+  form of the assemble-changelog reusable workflow, for a job that goes on to tag and release the folded
+  commit, so no second run is needed.
+
+# The job needs `contents: write` and the repository checked out with `fetch-depth: 0` and
+# `persist-credentials: false` (otherwise the checkout's own credentials win over the App token below).
+# Pushes with the changelog App, the identity the branch ruleset lets through.
+
+inputs:
+  app_client_id:
+    description: >-
+      Client ID of the GitHub App that pushes the fold: the changelog App (CHANGELOG_APP_CLIENT_ID), the one
+      named as a ruleset bypass actor. The Iv23li... form, NOT the numeric App ID.
+    required: true
+  app_private_key:
+    description: 'Private key PEM of that App (CHANGELOG_APP_PRIVATE_KEY)'
+    required: true
+  version_file:
+    description: 'Path to the version file'
+    required: false
+    default: 'VERSION'
+  version_file_type:
+    description: "File type: 'plain' or 'json'"
+    required: false
+    default: 'plain'
+  version_json_key:
+    description: 'Key holding the version when version_file_type is json'
+    required: false
+    default: 'version'
+  version_files_command:
+    description: >-
+      Bash command, run from the repo root, that prints the version files of every package to fold, one path
+      per line. Replaces version_file when set. All the folds land in ONE commit and one push.
+    required: false
+    default: ''
+  changelog_dir:
+    description: 'Directory holding unassembled fragments'
+    required: false
+    default: 'changelog.d'
+  changelog_file:
+    description: 'Path to the assembled changelog'
+    required: false
+    default: 'CHANGELOG.md'
+  skip_ci:
+    description: >-
+      Add `[skip ci]` to the fold commit so its push starts no workflow run. Set true when the same run tags
+      and releases the commit (the point of this action); set false when a follow-up run is wanted.
+    required: false
+    default: 'true'
+
+outputs:
+  assembled:
+    description: 'Whether a fold commit was pushed (true/false)'
+    value: ${{ steps.assemble.outputs.assembled }}
+  sha:
+    description: 'The checked-out commit after this step: the fold commit when one was pushed, else unchanged'
+    value: ${{ steps.head.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    # Short-lived installation token for the changelog App, minted per run. The fleet's rulesets name that
+    # App as a bypass actor, so it can push to a protected `main`.
+    - name: Mint App token
+      id: app-token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+      with:
+        client-id: ${{ inputs.app_client_id }}
+        private-key: ${{ inputs.app_private_key }}
+
+    # A queued run holds the commit that triggered it, which can be behind main when a later merge landed
+    # while an earlier run was folding. Folding on a stale commit would be rejected as a non-fast-forward
+    # push, so move to the branch tip first. Fails if the checked-out commit is not an ancestor of it.
+    - name: Move to the branch tip
+      shell: bash
+      env:
+        TOKEN: ${{ steps.app-token.outputs.token }}
+      run: |
+        set -euo pipefail
+        git remote set-url origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+        git fetch --no-tags --quiet origin "${GITHUB_REF_NAME}"
+        git merge --ff-only FETCH_HEAD
+
+    - name: Assemble
+      id: assemble
+      shell: bash
+      env:
+        VERSION_FILE: ${{ inputs.version_file }}
+        VERSION_FILES_COMMAND: ${{ inputs.version_files_command }}
+        VERSION_FILE_TYPE: ${{ inputs.version_file_type }}
+        VERSION_JSON_KEY: ${{ inputs.version_json_key }}
+        CHANGELOG_DIR: ${{ inputs.changelog_dir }}
+        CHANGELOG_FILE: ${{ inputs.changelog_file }}
+        SKIP_CI_SUFFIX: ${{ inputs.skip_ci == 'true' && ' [skip ci]' || '' }}
+      run: |
+        set -euo pipefail
+
+        MULTI=false
+        [ -n "${VERSION_FILES_COMMAND}" ] && MULTI=true
+
+        read_version() {
+          if [ "${VERSION_FILE_TYPE}" = "json" ]; then
+            jq -r --arg key "${VERSION_JSON_KEY}" '.[$key]' "$1" | tr -d '[:space:]'
+          else
+            tr -d '[:space:]' < "$1"
+          fi
+        }
+
+        # Folds one package's fragments into its changelog and stages the
+        # result. Args: version file, fragment dir, changelog file. Returns 0
+        # with nothing staged when there are no fragments. Sets FOLDED_VERSION.
+        fold() {
+          local vfile="$1" fdir="$2" cfile="$3"
+          FOLDED_VERSION=""
+
+          if ! ls "${fdir}"/*.md >/dev/null 2>&1; then
+            echo "No changelog fragments in ${fdir} -- nothing to assemble."
+            return 0
+          fi
+
+          local version date
+          version=$(read_version "${vfile}")
+          date=$(date -u +%Y-%m-%d)
+
+          # Refuse to fold into an already-released version. Without this, a
+          # fragment whose PR forgot to bump the version file is filed under a
+          # version that is already tagged: a second "## [$version]" block is
+          # appended, the tag job then finds the tag present and skips, release
+          # skips with it, and every job goes green while the change ships with
+          # no release of its own. Choosing the next version is the author's
+          # call, so fail loudly instead of guessing.
+          local version_re
+          version_re=$(printf '%s' "${version}" | sed 's/[][\.*^$\/]/\\&/g')
+          if [ -f "${cfile}" ] && grep -q "^## \[${version_re}\]" "${cfile}"; then
+            echo "::error::${cfile} has a '## [${version}]' section but fragments remain."
+            {
+              echo "  Fragments still pending in ${fdir}:"
+              printf '    %s\n' "${fdir}"/*.md
+              echo "  Whatever added them did not bump ${vfile}, so folding now"
+              echo "  would file the change under an already-released version and it"
+              echo "  would never be tagged. Bump ${vfile} and re-run."
+            } >&2
+            exit 1
+          fi
+
+          local section tmp f
+          section=$(mktemp)
+          {
+            printf '## [%s] - %s\n\n### Changed\n\n' "${version}" "${date}"
+            for f in "${fdir}"/*.md; do
+              # A bullet is a PARAGRAPH, not a physical line. Prefixing every
+              # non-empty line with '- ' broke three ways: a hard-wrapped
+              # paragraph became one bullet per line, a fragment already
+              # written with '- ' became '- - ', and a deliberate list could
+              # not be distinguished from a wrapped sentence.
+              awk '
+                function flush() { if (buf != "") { print "- " buf; buf = "" } }
+                /^[[:space:]]*$/                { flush(); next }
+                /^[[:space:]]*[-*][[:space:]]+/ { flush(); sub(/^[[:space:]]*[-*][[:space:]]+/, ""); buf = $0; next }
+                                                { sub(/^[[:space:]]+/, ""); buf = (buf == "" ? $0 : buf " " $0) }
+                END                             { flush() }
+              ' "$f"
+            done
+            printf '\n'
+          } > "${section}"
+
+          tmp=$(mktemp)
+          if [ -f "${cfile}" ] && grep -q '^## \[' "${cfile}"; then
+            awk -v sect="${section}" '
+              !done && /^## \[/ { while ((getline l < sect) > 0) print l; done=1 }
+              { print }
+            ' "${cfile}" > "${tmp}"
+          elif [ -f "${cfile}" ]; then
+            cat "${cfile}" "${section}" > "${tmp}"
+          else
+            printf '# Changelog\n\n' > "${tmp}"
+            cat "${section}" >> "${tmp}"
+          fi
+          mv "${tmp}" "${cfile}"
+
+          git rm -q "${fdir}"/*.md
+
+          echo "Assembled changelog section for ${vfile} (${version}):"
+          echo "----"
+          cat "${section}"
+          echo "----"
+
+          git add "${cfile}"
+          FOLDED_VERSION="${version}"
+        }
+
+        if [ "${MULTI}" = "true" ]; then
+          OUT=$(bash -c "${VERSION_FILES_COMMAND}")
+          FILES=()
+          while IFS= read -r line; do
+            [ -n "${line}" ] && FILES+=("${line}")
+          done < <(printf '%s\n' "${OUT}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+        else
+          FILES=("${VERSION_FILE}")
+        fi
+
+        FOLDED=()
+        for vfile in "${FILES[@]+"${FILES[@]}"}"; do
+          if [ "${MULTI}" = "true" ]; then
+            case "${vfile}" in
+              /*|..|../*|*/../*|*/..)
+                echo "::error::version file '${vfile}' must be a path inside the repo."; exit 1 ;;
+            esac
+            # Fragment dir and changelog live beside each version file.
+            dir=$(dirname "${vfile}")
+            fold "${vfile}" "${dir}/${CHANGELOG_DIR}" "${dir}/${CHANGELOG_FILE}"
+          else
+            fold "${vfile}" "${CHANGELOG_DIR}" "${CHANGELOG_FILE}"
+          fi
+          [ -n "${FOLDED_VERSION}" ] && FOLDED+=("${vfile}: ${FOLDED_VERSION}")
+        done
+
+        if [ "${#FOLDED[@]}" -eq 0 ]; then
+          echo "assembled=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        if [ "${MULTI}" = "true" ]; then
+          # Keep the `docs: assemble changelog` prefix: consumers key off it
+          # to skip the follow-up run this push triggers.
+          git commit -m "docs: assemble changelog for ${#FOLDED[@]} package(s)${SKIP_CI_SUFFIX}" \
+            -m "$(printf '%s\n' "${FOLDED[@]}")"
+        else
+          git commit -m "docs: assemble changelog for ${FOLDED[0]#*: }${SKIP_CI_SUFFIX}"
+        fi
+        git push origin "HEAD:${GITHUB_REF_NAME}"
+        echo "assembled=true" >> "$GITHUB_OUTPUT"
+
+    - name: Report the head commit
+      id: head
+      shell: bash
+      run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

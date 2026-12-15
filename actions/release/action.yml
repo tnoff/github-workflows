@@ -1,0 +1,70 @@
+name: Create GitHub release
+description: >-
+  Creates a GitHub release for a tag the tag step just made, with notes taken from the matching section of
+  the changelog. Composite form of the release reusable workflow.
+
+# The job needs `contents: write`, and the repository checked out (for the changelog).
+
+inputs:
+  version:
+    description: 'Version tag to release, e.g. v1.2.3 (the `version` output of the tag action)'
+    required: true
+  tag_created:
+    description: "Only releases when this is 'true' (the `tag_created` output of the tag action)"
+    required: false
+    default: 'true'
+  changelog_file:
+    description: 'Path to the changelog the release notes are read from'
+    required: false
+    default: 'CHANGELOG.md'
+  github_token:
+    description: 'Token `gh` creates the release with'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Create release
+      if: inputs.tag_created == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        VERSION: ${{ inputs.version }}
+        CHANGELOG_FILE: ${{ inputs.changelog_file }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${VERSION}" ]; then
+          echo "::error::version is empty but tag_created was true -- did the tag job emit its outputs?"
+          exit 1
+        fi
+
+        RAW_VERSION="${VERSION#v}"
+        NOTES=""
+        if [ -f "${CHANGELOG_FILE}" ]; then
+          # Lines after `## [RAW_VERSION]` up to the next `## [` heading.
+          NOTES=$(awk -v ver="${RAW_VERSION}" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' "${CHANGELOG_FILE}" | sed '/./,$!d')
+        else
+          echo "${CHANGELOG_FILE} not found -- using a generic description."
+        fi
+
+        if [ -z "${NOTES}" ]; then
+          echo "No changelog entry for ${RAW_VERSION} -- using a generic description."
+          NOTES="Release ${VERSION}"
+        fi
+
+        echo "Release notes for ${VERSION}:"
+        echo "----"
+        echo "${NOTES}"
+        echo "----"
+
+        printf '%s\n' "${NOTES}" > "${RUNNER_TEMP}/release-notes.md"
+        gh release create "${VERSION}" \
+          --title "Release ${VERSION}" \
+          --notes-file "${RUNNER_TEMP}/release-notes.md"
+        echo "Release created for ${VERSION}"

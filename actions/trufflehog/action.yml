@@ -1,0 +1,62 @@
+name: TruffleHog
+description: >-
+  Scans for committed secrets: the commits of a pull request, or the full history on any other event.
+  Composite form of the trufflehog reusable workflow, so it can share a job with other checks.
+
+# The job must have checked out the repository with `fetch-depth: 0`. Runs a docker-based action, so the job
+# needs a runner with docker (not ubuntu-slim). The reusable workflow's fork guard becomes a job-level `if:`
+# in the caller: this action never runs untrusted code, but a fork PR has no secrets for the job around it.
+
+inputs:
+  extra_args:
+    description: >-
+      Extra flags appended to the trufflehog invocation. Do NOT pass --fail: the action already runs the CLI
+      with `--fail --no-update --github-actions` and trufflehog rejects a repeated flag.
+    required: false
+    default: '--only-verified'
+  exclude_paths:
+    description: >-
+      Path to a file of newline-separated regex path excludes, relative to the repo root. Empty excludes
+      nothing.
+    required: false
+    default: ''
+  full_history:
+    description: 'Force a full-history scan even on a pull_request event'
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve exclude-paths flag
+      id: excludes
+      shell: bash
+      env:
+        EXCLUDE_PATHS: ${{ inputs.exclude_paths }}
+      run: |
+        set -eu
+        if [ -z "${EXCLUDE_PATHS}" ]; then
+          echo "flag=" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ ! -f "${EXCLUDE_PATHS}" ]; then
+          echo "::error::exclude_paths=${EXCLUDE_PATHS} does not exist"
+          exit 1
+        fi
+        echo "flag=--exclude-paths=${EXCLUDE_PATHS}" >> "$GITHUB_OUTPUT"
+
+    - name: Scan pull request commits
+      if: github.event_name == 'pull_request' && inputs.full_history != 'true'
+      uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71  # v3.100.1
+      with:
+        path: ./
+        base: ${{ github.event.pull_request.base.sha }}
+        head: ${{ github.event.pull_request.head.sha }}
+        extra_args: ${{ steps.excludes.outputs.flag }} ${{ inputs.extra_args }}
+
+    - name: Scan full history
+      if: github.event_name != 'pull_request' || inputs.full_history == 'true'
+      uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71  # v3.100.1
+      with:
+        path: ./
+        extra_args: ${{ steps.excludes.outputs.flag }} ${{ inputs.extra_args }}

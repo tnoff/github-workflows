@@ -80,6 +80,82 @@ Per-workflow inputs, secrets and outputs are on the linked generated pages.
 | Automation | [`discord-notify`](workflows/discord-notify.md) | Failure embed to a Discord webhook. `source_*` inputs exist because a reusable workflow runs inside the caller's run, so `github.run_id` etc. describe the caller; set them when reporting on a run that already finished | none |
 | Docs | [`techdocs-publish`](workflows/techdocs-publish.md) | Build mkdocs with `@techdocs/cli` and publish to the TechDocs S3 bucket (see [contract](#techdocs-publish-contract)) | none |
 
+## Composite actions
+
+`actions/<name>/action.yml` holds the same logic as some of the workflows above, as **steps** instead of a
+job, so a repo's own `ci.yml` / `cd.yml` can put several of them in ONE job. A reusable workflow is always at
+least one job per call, so a PR that calls six of them shows six entries; composite steps show as one job with
+a step list. Prefer them when a repo wants a single `checks` job or a single `release` job. Each page under
+`actions/` is generated from the action's `inputs` / `outputs` like the workflow pages.
+
+| Action | Same logic as | Notes |
+|---|---|---|
+| [`trufflehog`](actions/trufflehog.md) | [`trufflehog`](workflows/trufflehog.md) | Docker-based, so not for `ubuntu-slim`. Job needs `fetch-depth: 0`; the fork guard is a job-level `if:` in the caller |
+| [`check-workflow-contracts`](actions/check-workflow-contracts.md) | [`check-workflow-contracts`](workflows/check-workflow-contracts.md) | Checks reusable-workflow calls only; a composite's inputs are not validated at startup |
+| [`tox`](actions/tox.md) | one leg of [`tox`](workflows/tox.md) | One interpreter per call: use it in a matrix job. `diff_cover` on the highest leg replaces the artifact hand-off, `diff-cover` and `result` jobs. No `container_image` |
+| [`assemble-changelog`](actions/assemble-changelog.md) | [`assemble-changelog`](workflows/assemble-changelog.md) | Moves to the branch tip first. `skip_ci` (default true) puts `[skip ci]` on the fold commit |
+| [`tag`](actions/tag.md) | [`tag`](workflows/tag.md) | Tags the checked-out commit: run it after `assemble-changelog` in the same job. No `gate_on_fragments` |
+| [`release`](actions/release.md) | [`release`](workflows/release.md) | Needs `contents: write` on the job |
+| [`mirror-dispatch`](actions/mirror-dispatch.md) | [`mirror-dispatch`](workflows/mirror-dispatch.md) | Make it the last step so the mirror sees the fold commit and the tag |
+
+They are called and pinned like a workflow, and versioned independently, but with an `action-` prefix on the
+name so the tag cannot collide with a workflow of the same short name:
+
+```yaml
+      - uses: tnoff/github-workflows/actions/tag@<40-char-sha>  # action-tag-v1.0.0
+```
+
+The version lives in `versions/action-<name>.version`, `self-ci.yml` fails a PR that changes
+`actions/<name>/` without raising it, and `self-release.yml` tags `action-<name>-vX.Y.Z`. Renovate moves the
+pin (`renovate/default-github.json`). Rules that differ from a workflow:
+
+- A composite runs in the caller's job, so it uses the caller's runner, permissions and checkout. It cannot
+  use `container:` or `services:`; a suite that needs them keeps the reusable workflow.
+- Secrets are not available to it: the caller passes them as inputs (`app_client_id`, `app_private_key`).
+- Check out with `persist-credentials: false` in a job that pushes: the checkout's own credentials would take
+  precedence over the App token the actions set on the remote.
+
+### One-job release
+
+A merge to `main` that carries changelog fragments needs no second run. `assemble-changelog` folds and pushes
+the fold commit with `[skip ci]` (so that push starts nothing), then `tag` tags that same commit and `release`
+and `mirror-dispatch` finish the job:
+
+```yaml
+jobs:
+  release:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: assemble
+        uses: tnoff/github-workflows/actions/assemble-changelog@<sha>  # action-assemble-changelog-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CHANGELOG_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CHANGELOG_APP_PRIVATE_KEY }}
+      - id: tag
+        uses: tnoff/github-workflows/actions/tag@<sha>  # action-tag-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+      - uses: tnoff/github-workflows/actions/release@<sha>  # action-release-v1.0.0
+        with:
+          version: ${{ steps.tag.outputs.version }}
+          tag_created: ${{ steps.tag.outputs.tag_created }}
+      - uses: tnoff/github-workflows/actions/mirror-dispatch@<sha>  # action-mirror-dispatch-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          source_sha: ${{ steps.assemble.outputs.sha }}
+```
+
+Serialise runs with `concurrency: {group: cd, cancel-in-progress: false}`: `assemble-changelog` moves to the
+branch tip before folding, but two runs pushing at once would still race.
+
 Most callers chain the release workflows:
 
 ```yaml
