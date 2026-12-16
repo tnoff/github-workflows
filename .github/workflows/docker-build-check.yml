@@ -69,6 +69,16 @@ on:
         required: false
         type: string
         default: '--only-verified'
+      registry_mirror:
+        description: >-
+          Docker Hub pull-through mirror host (no scheme). Used by both the
+          Docker daemon (for the moby/buildkit image) and BuildKit (for base
+          images); each falls back to Docker Hub if the mirror fails or lacks
+          the image. Anonymous Hub pulls from shared runner IPs hit
+          `toomanyrequests`; mirror.gcr.io avoids that. Empty disables.
+        required: false
+        type: string
+        default: 'mirror.gcr.io'
       runner_labels:
         description: >-
           Runner labels as JSON array. ubuntu-24.04-arm is free for public
@@ -96,8 +106,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
 
+      # Anonymous Docker Hub pulls from a shared runner IP get rate limited
+      # (toomanyrequests). Route both pulls through a mirror; the daemon and
+      # BuildKit each fall back to Docker Hub themselves if it fails.
+      - name: Configure Docker Hub mirror
+        id: mirror
+        if: inputs.registry_mirror != ''
+        env:
+          MIRROR: ${{ inputs.registry_mirror }}
+        run: |
+          set -euo pipefail
+          cfg=/etc/docker/daemon.json
+          tmp="$(mktemp)"
+          if [ -s "${cfg}" ]; then
+            jq --arg m "https://${MIRROR}" '."registry-mirrors" = [$m]' "${cfg}" > "${tmp}"
+          else
+            jq -n --arg m "https://${MIRROR}" '{"registry-mirrors": [$m]}' > "${tmp}"
+          fi
+          sudo install -m 0644 "${tmp}" "${cfg}"
+          sudo systemctl restart docker
+          toml="${RUNNER_TEMP}/buildkitd.toml"
+          printf '[registry."docker.io"]\n  mirrors = ["%s"]\n' "${MIRROR}" > "${toml}"
+          echo "buildkitd_config=${toml}" >> "${GITHUB_OUTPUT}"
+
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          buildkitd-config: ${{ steps.mirror.outputs.buildkitd_config }}
 
       # load: true puts the image in the local daemon so the scan below can read
       # it. mode is left at the default (min): mode=max is what made the GitLab

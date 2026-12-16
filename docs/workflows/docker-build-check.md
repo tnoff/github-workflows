@@ -13,6 +13,7 @@
 | context | Build context directory | `string` | `.` | no |
 | dockerfile | Path to the Dockerfile, relative to the repo root | `string` | `Dockerfile` | no |
 | platform | Target platform. Defaults to linux/arm64 to match the cluster, which is what the fleet builds for. Paired with an arm64 runner this is a native build -- no QEMU, unlike a cross-build on an amd64 runner. | `string` | `linux/arm64` | no |
+| registry_mirror | Docker Hub pull-through mirror host (no scheme). Used by both the Docker daemon (for the moby/buildkit image) and BuildKit (for base images); each falls back to Docker Hub if the mirror fails or lacks the image. Anonymous Hub pulls from shared runner IPs hit `toomanyrequests`; mirror.gcr.io avoids that. Empty disables. | `string` | `mirror.gcr.io` | no |
 | runner_labels | Runner labels as JSON array. ubuntu-24.04-arm is free for public repos and builds linux/arm64 natively. | `string` | `["ubuntu-24.04-arm"]` | no |
 | scan_image | Scan the built image for secrets | `boolean` | `true` | no |
 | trufflehog_extra_args | Extra flags for the image scan. Do NOT pass --fail; the invocation below already sets it and trufflehog rejects a repeated flag. | `string` | `--only-verified` | no |
