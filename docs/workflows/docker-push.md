@@ -14,6 +14,7 @@
 | namespace | OCI object storage namespace | `string` | n/a | yes |
 | platform | Target platform, or a comma-separated list for one multi-platform image (e.g. linux/amd64,linux/arm64). A list sets up QEMU for the platforms the runner cannot build natively, and the secret scan then reads the runner-native variant pulled back from the registry rather than a locally loaded build. | `string` | `linux/arm64` | no |
 | registry | OCIR registry host, e.g. iad.ocir.io | `string` | n/a | yes |
+| registry_mirror | Docker Hub pull-through mirror host (no scheme). Used by both the Docker daemon (for the moby/buildkit image) and BuildKit (for base images); each falls back to Docker Hub if the mirror fails or lacks the image. Anonymous Hub pulls from shared runner IPs hit `toomanyrequests`; mirror.gcr.io avoids that. Empty disables. | `string` | `mirror.gcr.io` | no |
 | repo_name | Repository name within the namespace | `string` | n/a | yes |
 | runner_labels | Runner labels as JSON array | `string` | `["ubuntu-24.04-arm"]` | no |
 | scan_image | Scan the pushed image for secrets | `boolean` | `true` | no |

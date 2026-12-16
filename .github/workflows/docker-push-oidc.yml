@@ -137,6 +137,16 @@ on:
         required: false
         type: string
         default: ''
+      registry_mirror:
+        description: >-
+          Docker Hub pull-through mirror host (no scheme). Used by both the
+          Docker daemon (for the moby/buildkit image) and BuildKit (for base
+          images); each falls back to Docker Hub if the mirror fails or lacks
+          the image. Anonymous Hub pulls from shared runner IPs hit
+          `toomanyrequests`; mirror.gcr.io avoids that. Empty disables.
+        required: false
+        type: string
+        default: 'mirror.gcr.io'
       runner_labels:
         description: 'Runner labels as JSON array'
         required: false
@@ -251,8 +261,33 @@ jobs:
         if: contains(inputs.platform, ',')
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
 
+      # Anonymous Docker Hub pulls from a shared runner IP get rate limited
+      # (toomanyrequests). Route both pulls through a mirror; the daemon and
+      # BuildKit each fall back to Docker Hub themselves if it fails.
+      - name: Configure Docker Hub mirror
+        id: mirror
+        if: inputs.registry_mirror != ''
+        env:
+          MIRROR: ${{ inputs.registry_mirror }}
+        run: |
+          set -euo pipefail
+          cfg=/etc/docker/daemon.json
+          tmp="$(mktemp)"
+          if [ -s "${cfg}" ]; then
+            jq --arg m "https://${MIRROR}" '."registry-mirrors" = [$m]' "${cfg}" > "${tmp}"
+          else
+            jq -n --arg m "https://${MIRROR}" '{"registry-mirrors": [$m]}' > "${tmp}"
+          fi
+          sudo install -m 0644 "${tmp}" "${cfg}"
+          sudo systemctl restart docker
+          toml="${RUNNER_TEMP}/buildkitd.toml"
+          printf '[registry."docker.io"]\n  mirrors = ["%s"]\n' "${MIRROR}" > "${toml}"
+          echo "buildkitd_config=${toml}" >> "${GITHUB_OUTPUT}"
+
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          buildkitd-config: ${{ steps.mirror.outputs.buildkitd_config }}
 
       # The exchange mirrors tnoff/terraform's .github/actions/oci-oidc-login (which is
       # private); the things that are not in Oracle's docs and each cost a failed run:
