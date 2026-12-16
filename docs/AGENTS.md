@@ -64,7 +64,7 @@ them on itself.
 
 Renovate pin bumps edit workflow files too, so `renovate.json` runs
 `.github/scripts/renovate-bump-versions.sh` as a `postUpgradeTasks` command to
-patch-bump the matching version file. That command must stay allowlisted in
+patch-bump the matching version file, and carries a changed input default (a pinned tool such as `@techdocs/cli`) into the generated reference doc, because the `generate-workflow-docs` hook needs Docker and the Renovate container has none. That command must stay allowlisted in
 `allowed_commands` in `self-scheduled.yml`, and it only runs when Renovate
 updates a branch; to re-trigger an existing PR, add the `rebase` label.
 

@@ -22,11 +22,11 @@
   ],
   "packageRules": [
     {
-      "description": "A pin bump edits a reusable workflow, and self-ci.yml fails any PR that changes one without raising its versions/<name>.version. Renovate cannot do that itself, so this task patch-bumps the version file of each workflow the update touched. The command must also be allowlisted in the global config: self-scheduled.yml passes it as allowed_commands.",
+      "description": "A pin bump edits a reusable workflow, and self-ci.yml fails any PR that changes one without raising its versions/<name>.version. Renovate cannot do that itself, so this task patch-bumps the version file of each workflow the update touched, and carries a changed input default into the generated reference doc (the pre-commit hook that regenerates it needs Docker, which this task's container lacks). The command must also be allowlisted in the global config: self-scheduled.yml passes it as allowed_commands.",
       "matchManagers": ["github-actions", "custom.regex"],
       "postUpgradeTasks": {
         "commands": ["bash .github/scripts/renovate-bump-versions.sh"],
-        "fileFilters": ["versions/*.version"],
+        "fileFilters": ["versions/*.version", "docs/workflows/*.md", "docs/actions/*.md"],
         "executionMode": "branch"
       }
     }
