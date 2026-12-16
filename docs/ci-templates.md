@@ -97,6 +97,7 @@ a step list. Prefer them when a repo wants a single `checks` job or a single `re
 | [`tag`](actions/tag.md) | [`tag`](workflows/tag.md) | Tags the checked-out commit: run it after `assemble-changelog` in the same job. No `gate_on_fragments` |
 | [`release`](actions/release.md) | [`release`](workflows/release.md) | Needs `contents: write` on the job |
 | [`mirror-dispatch`](actions/mirror-dispatch.md) | [`mirror-dispatch`](workflows/mirror-dispatch.md) | Make it the last step so the mirror sees the fold commit and the tag |
+| [`pre-commit`](actions/pre-commit.md) | [`pre-commit`](workflows/pre-commit.md) | Needs a checkout (`fetch-depth: 0` unless no hook reads history). Hook environments cached; `all_files: false` diff-scopes a PR run |
 
 They are called and pinned like a workflow, and versioned independently, but with an `action-` prefix on the
 name so the tag cannot collide with a workflow of the same short name:
