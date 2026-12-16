@@ -37,11 +37,22 @@
       "minimumReleaseAge": "7 days"
     },
     {
-      "description": "One PR per consumer repo when several of its pinned workflows release at once, matching the one-PR-per-repo shape the single shared pin had.",
-      "matchPackageNames": [
-        "tnoff/github-workflows"
+      "description": "One PR for everything that only touches CI and never ships: github-actions (`uses:` pins such as actions/checkout), pre-commit hooks, and this repo's own reusable-workflow and composite-action pins. Before, each action was its own PR and each ran a full CI pass, so one Monday's Renovate run opened a handful of PRs that all said the same thing. None of these managers gets the dev- branch prefix, so merging the group never bumps VERSION or cuts a release. Running-code dependencies (pep621, dockerfile, kubernetes, flux) are deliberately NOT in it: a bad bump there is a production incident and wants a single commit to revert. Supersedes the narrower `tnoff/github-workflows reusable workflows` group, which this subsumes.",
+      "matchManagers": [
+        "github-actions",
+        "pre-commit"
       ],
-      "groupName": "tnoff/github-workflows reusable workflows"
+      "groupName": "ci tooling"
+    },
+    {
+      "description": "The same group for the pins the built-in github-actions manager cannot read: the SHA-plus-tag-comment pins of tnoff/github-workflows reusable workflows and composite actions, which the custom.regex managers below extract. Scoped to workflow files so a regex manager aimed at anything else (the terraform-modules `ref=` pins in .tf files) is left alone.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        ".github/workflows/**"
+      ],
+      "groupName": "ci tooling"
     }
   ],
   "customManagers": [
