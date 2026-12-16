@@ -38,7 +38,7 @@
       "groupName": "runtime deps non-major"
     },
     {
-      "description": "Test, lint and build tooling. Grouped, automerged, and never cuts a release because the test- prefix keeps bump-version from firing. Two changes from the previous version of this rule. First, globs instead of thirteen exact names: that list had drifted past what the repos actually declare, so pytest-postgresql, psycopg[binary] and setuptools were falling through to the dev- prefix and cutting production releases for test-only dependencies \u2014 renovate/dev-setuptools-84.x merged into discord-bot on 2026-08-10 and did exactly that, and enheduanna carries setuptools in its test extra too. Second, this rule is now listed LAST and overrides the dev- base rule above, which removes the negated copy of this same list the old config had to carry. That duplication was the reason the drift went unnoticed: adding a dep meant editing two places and forgetting the second failed silently. Note majors are included, so a major pylint or tox bump still automerges behind a green pipeline \u2014 unchanged from the previous behaviour; add matchUpdateTypes if you want those reviewed. Automerge removed 2026-09-03: the grouping and the test- prefix are what this rule is for, and both stay -- the prefix is load-bearing because it is what keeps bump-version from cutting a release for test-only dependencies. Only the unattended merge is gone.",
+      "description": "Test, lint and build tooling. Grouped, automerged, and never cuts a release because the test- prefix keeps bump-version from firing. Two changes from the previous version of this rule. First, globs instead of thirteen exact names: that list had drifted past what the repos actually declare, so pytest-postgresql, psycopg[binary] and setuptools were falling through to the dev- prefix and cutting production releases for test-only dependencies \u2014 renovate/dev-setuptools-84.x merged into discord-bot on 2026-08-10 and did exactly that, and enheduanna carries setuptools in its test extra too. Second, this rule is now listed LAST and overrides the dev- base rule above, which removes the negated copy of this same list the old config had to carry. That duplication was the reason the drift went unnoticed: adding a dep meant editing two places and forgetting the second failed silently. Note majors are included, so a major pylint or tox bump still automerges behind a green pipeline \u2014 unchanged from the previous behaviour; add matchUpdateTypes if you want those reviewed. Automerge removed 2026-09-03: the grouping and the test- prefix are what this rule is for, and both stay -- the prefix is load-bearing because it is what keeps bump-version from cutting a release for test-only dependencies. Only the unattended merge is gone. The rest of the `ci tooling` group (github-actions, pre-commit, the tnoff/github-workflows pins) is declared in default-github.json with the same test- prefix, so it and these dependencies share ONE branch and ONE PR; a group's branch is prefix plus slug, so the prefixes must agree.",
       "matchManagers": [
         "pep621",
         "dockerfile"
@@ -65,26 +65,6 @@
         "setuptools",
         "wheel",
         "build"
-      ],
-      "groupName": "ci tooling",
-      "additionalBranchPrefix": "test-"
-    },
-    {
-      "description": "The rest of the `ci tooling` group (declared in default-github.json: github-actions, pre-commit and the tnoff/github-workflows pins) gets the same test- prefix here, so that it and the test dependencies above are ONE branch and ONE PR. A group's branch name is the prefix plus the group slug: members with different prefixes would split into separate branches even under the same groupName. test- keeps bump-version from firing, so the combined PR never cuts a release. Python repos only; a repo that does not extend this preset keeps the unprefixed group.",
-      "matchManagers": [
-        "github-actions",
-        "pre-commit"
-      ],
-      "groupName": "ci tooling",
-      "additionalBranchPrefix": "test-"
-    },
-    {
-      "description": "Same for the custom.regex pins of tnoff/github-workflows workflows and composite actions, scoped to workflow files.",
-      "matchManagers": [
-        "custom.regex"
-      ],
-      "matchFileNames": [
-        ".github/workflows/**"
       ],
       "groupName": "ci tooling",
       "additionalBranchPrefix": "test-"
