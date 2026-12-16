@@ -28,7 +28,7 @@ reintroduce a GitLab CI surface.
 
 Consumers pin a full SHA plus a `# <workflow>-vX.Y.Z` comment (Renovate bumps
 both); there are no floating major tags, only per-workflow `<workflow>-vX.Y.Z`
-release tags cut by `self-release.yml`. Any change that alters the inputs, secrets,
+release tags cut by `self-cd.yml`. Any change that alters the inputs, secrets,
 outputs, or behaviour of an existing workflow can break consumers as soon as
 their pin moves, and a caller/callee contract mismatch fails at startup with
 no visible check. So:
@@ -55,7 +55,7 @@ There is no repo-wide `VERSION` file. Each reusable workflow has its own
 `versions/<name>.version` (`MAJOR.MINOR.PATCH`, no `v`, one line). A PR that
 changes `.github/workflows/<name>.yml` must raise that file -- patch for
 fixes, minor for additive inputs, major for breaking changes -- and
-`self-ci.yml` fails it otherwise. On merge `self-release.yml` tags
+`self-ci.yml` fails it otherwise. On merge `self-cd.yml` tags
 `<name>-vX.Y.Z`. A composite action `actions/<short>/` is versioned the same way in
 `versions/action-<short>.version` and tagged `action-<short>-vX.Y.Z`; the prefix keeps its tag apart from a
 workflow with the same short name. `bump-version.yml` and `tag.yml` stay in the library for
@@ -67,6 +67,22 @@ Renovate pin bumps edit workflow files too, so `renovate.json` runs
 patch-bump the matching version file. That command must stay allowlisted in
 `allowed_commands` in `self-scheduled.yml`, and it only runs when Renovate
 updates a branch; to re-trigger an existing PR, add the `rebase` label.
+
+### This repo's own workflows
+
+Three callers, one per concern, all by LOCAL path (`uses: ./actions/...`,
+`uses: ./.github/workflows/...`) so a change is checked, released and published by the code it contains:
+
+- `self-ci.yml` (PRs): one job runs the pre-commit, trufflehog and version checks through the composite actions, so an
+  edited composite is exercised by its own PR. The reusable-workflow forms of pre-commit and trufflehog each get a
+  smoke job, but only in a PR that edits that file. `CI result` is the one required check.
+- `self-cd.yml` (push to `main`, or by hand): tags and releases what moved (`versions/*.version`), mirrors to GitLab on
+  every push, and publishes the TechDocs when the docs, or `techdocs-publish-oidc.yml`, changed. A manual run does all
+  three and is safe to repeat: a tag that already exists is skipped.
+- `self-scheduled.yml` (weekly): Renovate.
+
+Renovate here has no `ci tooling` group like the consumer repos: a pin bump in a callee changes what consumers get, so
+it needs its own version bump and release (see Versions).
 
 ### Pre-commit + actionlint are the gate
 

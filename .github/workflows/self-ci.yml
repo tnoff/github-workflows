@@ -1,15 +1,17 @@
 name: CI
 
-# This repo's OWN pull-request checks, ported from .gitlab-ci.yml's
-# pr-check stage. Not part of the reusable library -- the `self-` prefix
-# marks the handful of files here that are callers rather than callees.
+# This repo's OWN pull-request checks. Not part of the reusable library -- the `self-` prefix marks the handful of
+# files here that are callers rather than callees (self-ci.yml, self-cd.yml, self-scheduled.yml, one per concern).
 #
-# Every `uses:` below is a LOCAL path rather than a pinned
-# tnoff/github-workflows@<sha> ref, and that is the whole point: a local call
-# resolves against the caller's own commit, so a PR that edits trufflehog.yml
-# is checked by the edited trufflehog.yml. Until now these workflows were only
-# ever exercised by a consumer repo, after merge, after someone bumped a pin --
-# which is how !97's zero-byte scan and !98's empty output both reached main.
+# Everything is called by LOCAL path (`uses: ./actions/...`, `uses: ./.github/workflows/...`) rather than a pinned
+# tnoff/github-workflows@<sha> ref, and that is the whole point: a local call resolves against the caller's own
+# commit, so a PR that edits an action or a workflow is checked by the edited one. Until this file existed those were
+# only ever exercised by a consumer repo, after merge, after someone bumped a pin -- which is how !97's zero-byte
+# scan and !98's empty output both reached main.
+#
+# The checks consumers now use (pre-commit, trufflehog) are the composite actions, so they are the checks here, in
+# one job. The reusable-workflow forms of the same two still ship, so each gets its own job, but only in a PR that
+# edits it.
 
 on:
   pull_request:
@@ -22,18 +24,63 @@ permissions:
   contents: read
 
 jobs:
-  pre-commit:
-    name: pre-commit
-    uses: ./.github/workflows/pre-commit.yml
 
-  secrets:
-    name: Scan for secrets
-    uses: ./.github/workflows/trufflehog.yml
+  # Decides which reusable-workflow smoke jobs a PR needs. The composite-action checks below always run, and so
+  # always exercise an edited composite.
+  #
+  #   pre_commit_wf   .github/workflows/pre-commit.yml
+  #   trufflehog_wf   .github/workflows/trufflehog.yml
+  #
+  # This MUST stay a job-level `if:` on the jobs below and never become a workflow-level `paths:` filter. The branch
+  # ruleset requires the `CI result` context; `paths` stops the whole workflow, so that context never reports at
+  # all -- and a required check that never reports blocks the PR forever, where a SKIPPED job scores as success.
+  #
+  # An empty diff runs everything. A git error fails this job (set -e), which fails `CI result`: the PR is blocked
+  # rather than quietly skipped.
+  changes:
+    name: Detect what changed
+    runs-on: ubuntu-24.04
+    outputs:
+      pre_commit_wf: ${{ steps.filter.outputs.pre_commit_wf }}
+      trufflehog_wf: ${{ steps.filter.outputs.trufflehog_wf }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          fetch-depth: 0
 
-  versions:
-    name: Workflow versions
-    # A changed reusable workflow must raise its versions/<name>.version, which
-    # is what self-release.yml tags on merge.
+      - name: Filter
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --quiet origin "${BASE_REF}"
+          FILES="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          echo "changed files:"
+          printf '%s\n' "${FILES}" | sed -n 's/^/  /p'
+
+          # Sets the output to true when any changed file matches the pattern. No files at all means something is
+          # off (or an empty PR), so run everything.
+          flag() {
+            local name="$1" pattern="$2" value=false
+            if [ -z "${FILES}" ] || printf '%s\n' "${FILES}" | grep -qE "${pattern}"; then
+              value=true
+            fi
+            echo "${name}: ${value}"
+            echo "${name}=${value}" >> "$GITHUB_OUTPUT"
+          }
+          flag pre_commit_wf '^\.github/workflows/pre-commit\.yml$'
+          flag trufflehog_wf '^\.github/workflows/trufflehog\.yml$'
+
+  # pre-commit (actionlint, the SHA-pin check, the generated reference docs), the secret scan and the version check
+  # in one job: composite actions, so one runner and one checkout.
+  #
+  # Workflow contracts are not checked here: every call in this repo is a local path, which the contracts check skips
+  # (a local call resolves against the same commit, so a mismatch fails the run at startup in the PR itself).
+  checks:
+    name: Pre-commit, secrets and workflow versions
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -41,39 +88,60 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Run pre-commit hooks
+        uses: ./actions/pre-commit
+
+      - name: Scan for secrets
+        uses: ./actions/trufflehog
+
+      # A changed reusable workflow or composite action must raise its versions/<name>.version, which is what
+      # self-cd.yml tags on merge.
       - name: Check versions
         env:
           BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/check-versions.sh "origin/${BASE_REF}"
 
+  pre-commit-workflow:
+    name: pre-commit (reusable workflow)
+    needs: changes
+    if: needs.changes.outputs.pre_commit_wf == 'true'
+    uses: ./.github/workflows/pre-commit.yml
+
+  trufflehog-workflow:
+    name: Scan for secrets (reusable workflow)
+    needs: changes
+    if: needs.changes.outputs.trufflehog_wf == 'true'
+    uses: ./.github/workflows/trufflehog.yml
+
   result:
     name: CI result
     # The stable name for the branch ruleset to require.
     #
-    # Requiring `pre-commit / pre-commit` and `Scan for secrets / Scan for
-    # secrets` by name does not gate reliably: GitHub scores a `skipped`
-    # required check as SUCCESS, and trufflehog.yml carries an allow_fork_prs
-    # gate that can skip its only job. This repo is the one that defines that
-    # gate for everyone else, so it should not be the one relying on it.
+    # Requiring the individual jobs by name does not gate anything: GitHub scores a `skipped` required check as
+    # SUCCESS, and the reusable workflows here carry an allow_fork_prs gate that can skip their only job. This repo
+    # is the one that defines that gate for everyone else, so it should not be the one relying on it.
     #
     # This job always runs and its name never changes.
     if: always()
-    needs: [pre-commit, secrets, versions]
+    needs: [changes, checks, pre-commit-workflow, trufflehog-workflow]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
       - name: Summarise
         run: |
-          echo "pre-commit: ${{ needs['pre-commit'].result }}"
-          echo "secrets:    ${{ needs.secrets.result }}"
-          echo "versions:   ${{ needs.versions.result }}"
+          echo "changes:             ${{ needs.changes.result }}"
+          echo "checks:              ${{ needs.checks.result }}"
+          echo "pre-commit-workflow: ${{ needs.pre-commit-workflow.result }}"
+          echo "trufflehog-workflow: ${{ needs.trufflehog-workflow.result }}"
 
       - name: Fail if any job failed
+        # `skipped` is deliberately allowed: a PR that does not edit a reusable workflow skips its smoke job.
         if: >-
-          needs['pre-commit'].result == 'failure' || needs['pre-commit'].result == 'cancelled' ||
-          needs.secrets.result == 'failure' || needs.secrets.result == 'cancelled' ||
-          needs.versions.result == 'failure' || needs.versions.result == 'cancelled'
+          needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
+          needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
+          needs.pre-commit-workflow.result == 'failure' || needs.pre-commit-workflow.result == 'cancelled' ||
+          needs.trufflehog-workflow.result == 'failure' || needs.trufflehog-workflow.result == 'cancelled'
         run: |
           echo "::error::One or more CI jobs did not pass."
           exit 1
