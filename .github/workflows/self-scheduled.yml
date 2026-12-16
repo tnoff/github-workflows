@@ -1,9 +1,9 @@
 name: Scheduled
 
-# Replaces the GitLab weekly pipeline schedule (Sunday 06:09 UTC), deactivated
-# when this repo flipped. Same cadence, same single job -- the GitLab config
-# ran renovate on schedule and nothing else, and no branch-cleanup was ever
-# wired here.
+# Weekly Renovate (replaces the GitLab weekly pipeline schedule, Sunday 06:09 UTC, deactivated when this repo flipped:
+# same cadence, same single job). The GitLab config ran renovate on schedule and nothing else, and no branch cleanup
+# was ever wired here, so this has no opt-in jobs yet. The `self-` prefix marks a caller rather than a callee (see
+# self-ci.yml).
 
 on:
   schedule:

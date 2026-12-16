@@ -4,7 +4,7 @@
 #
 # github.com/project-slug is DERIVED by the portal's AnnotateScmSlugEntityProcessor
 # from the location this file was fetched from. techdocs-ref is set below now that
-# mkdocs.yml + docs/ exist and .github/workflows/self-techdocs-publish.yml publishes
+# mkdocs.yml + docs/ exist and .github/workflows/self-cd.yml publishes
 # them; the kubernetes / grafana annotations still assert targets that don't exist
 # yet, so they stay out until those plugins are wired up.
 apiVersion: backstage.io/v1alpha1
