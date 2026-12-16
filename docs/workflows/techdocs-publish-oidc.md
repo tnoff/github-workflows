@@ -18,7 +18,7 @@
 | runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
 | source_dir | Directory containing the mkdocs.yml to build, relative to the repo root. Passed to `techdocs-cli generate --source-dir`. Defaults to the repo root. Set it when one repo hosts several TechDocs sites (one per entity, each with its own mkdocs.yml), and call this workflow once per site with a matching entity_ref. | `string` | `.` | no |
 | techdocs_bucket_name | TechDocs bucket name | `string` | n/a | yes |
-| techdocs_cli_version | Pinned @techdocs/cli version, passed to npx as @techdocs/cli@<version> | `string` | `1.12.0` | no |
+| techdocs_cli_version | Pinned @techdocs/cli version, passed to npx as @techdocs/cli@<version> | `string` | `1.15.1` | no |
 
 ## Secrets
 
