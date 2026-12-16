@@ -4,16 +4,26 @@
   "extends": ["config:recommended"],
   "dependencyDashboard": false,
   "rebaseWhen": "behind-base-branch",
-  "enabledManagers": ["pre-commit", "dockerfile", "gitlabci", "github-actions"],
+  "enabledManagers": ["pre-commit", "dockerfile", "gitlabci", "github-actions", "custom.regex"],
   "labels": ["dependencies"],
   "gitIgnoredAuthors": [
     "github-actions[bot]@users.noreply.github.com",
     "me@tyler-north.com"
   ],
+  "customManagers": [
+    {
+      "description": "Tool versions that live as plain-string input defaults (python for pre-commit, kept minor-only with versioning=docker, @techdocs/cli, oci-cli), which no built-in manager sees. A `# renovate: datasource=<ds> depName=<name> [versioning=<v>]` comment on the line above a `default: '<version>'` marks one. A bump edits a reusable workflow or composite action, so the version-bump task below applies to it too.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/", "/^actions/[^/]+/action\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)( versioning=(?<versioning>[a-z0-9-]+))?\\n\\s*default: '(?<currentValue>[^']+)'"
+      ]
+    }
+  ],
   "packageRules": [
     {
       "description": "A pin bump edits a reusable workflow, and self-ci.yml fails any PR that changes one without raising its versions/<name>.version. Renovate cannot do that itself, so this task patch-bumps the version file of each workflow the update touched. The command must also be allowlisted in the global config: self-scheduled.yml passes it as allowed_commands.",
-      "matchManagers": ["github-actions"],
+      "matchManagers": ["github-actions", "custom.regex"],
       "postUpgradeTasks": {
         "commands": ["bash .github/scripts/renovate-bump-versions.sh"],
         "fileFilters": ["versions/*.version"],

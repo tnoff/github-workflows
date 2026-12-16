@@ -1,0 +1,74 @@
+name: pre-commit
+description: >-
+  Runs the repository's pre-commit hooks, on all files or only the files a pull request changes, with the hook
+  environments cached. Composite form of the pre-commit reusable workflow, so it can share a job with other checks.
+
+# The job must have checked out the repository, with fetch-depth: 0 unless you have checked that no hook reads git
+# history (a shallow clone does not make a history-reading hook fail, it makes it quietly wrong: `git log -1
+# --format=%ad -- <file>` returns the shallow boundary commit's date). A diff-scoped run (all_files: false) also
+# needs the base commit, so check out with fetch-depth: 0 there too.
+# Runs natively on the runner; the pre-commit reusable workflow stays for callers that want a job of their own.
+
+inputs:
+  python_version:
+    description: 'Python used to run pre-commit itself, not the hooks'
+    required: false
+    # renovate: datasource=python-version depName=python versioning=docker
+    default: '3.15'
+  extra_packages:
+    description: >-
+      Space-separated pip packages installed alongside pre-commit, for hooks that import them. Empty installs
+      nothing extra.
+    required: false
+    default: ''
+  all_files:
+    description: >-
+      true runs `pre-commit run --all-files`. false runs only the files a pull request changes, via
+      --from-ref/--to-ref. This is not just a speed knob: a `pass_filenames: false` hook whose `files:` pattern
+      matches a tracked file fires on EVERY --all-files run. Ignored outside a pull_request event, which has no
+      base to diff against and falls back to --all-files.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python ${{ inputs.python_version }}
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+      with:
+        python-version: ${{ inputs.python_version }}
+
+    # Hook environments, not pip wheels. A cold run builds a virtualenv per hook repo; the key is the config hash
+    # because that is exactly what invalidates them.
+    - name: Cache hook environments
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/pre-commit
+        key: pre-commit-${{ inputs.python_version }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+    - name: Install pre-commit
+      shell: bash
+      env:
+        EXTRA_PACKAGES: ${{ inputs.extra_packages }}
+      run: |
+        set -euo pipefail
+        python -m pip install --quiet --upgrade pip
+        # Unquoted on purpose: EXTRA_PACKAGES is a space-separated list and must word-split into arguments.
+        # shellcheck disable=SC2086
+        python -m pip install --quiet pre-commit ${EXTRA_PACKAGES}
+        pre-commit --version
+
+    - name: Run hooks
+      shell: bash
+      env:
+        ALL_FILES: ${{ inputs.all_files }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+        if [ "${ALL_FILES}" = "true" ] || [ -z "${BASE_SHA:-}" ]; then
+          pre-commit run --all-files --show-diff-on-failure
+        else
+          echo "Diff-scoped run: ${BASE_SHA}..${HEAD_SHA}"
+          pre-commit run --show-diff-on-failure --from-ref "${BASE_SHA}" --to-ref "${HEAD_SHA}"
+        fi
