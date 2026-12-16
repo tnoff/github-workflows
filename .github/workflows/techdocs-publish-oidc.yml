@@ -85,7 +85,7 @@ on:
         required: false
         type: string
         # renovate: datasource=npm depName=@techdocs/cli
-        default: '1.12.0'
+        default: '1.15.1'
       runner_labels:
         description: 'Runner labels as JSON array (e.g., ["self-hosted", "oke"])'
         required: false
