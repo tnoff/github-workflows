@@ -1,0 +1,164 @@
+name: CD
+
+# Runs on every push to the default branch: tags and releases the workflows whose version changed, asks fleet-mirror
+# to push the repo to its GitLab copy, and publishes the TechDocs when the docs changed. It replaces self-release.yml,
+# self-mirror.yml and self-techdocs-publish.yml. The `self-` prefix marks a caller rather than a callee (see
+# self-ci.yml), and like self-ci.yml everything is called by LOCAL path, so a merge is released, mirrored and
+# published by the code that merge contains.
+#
+# What runs depends on what the push changed (see the `scope` step): the release steps only when a
+# versions/*.version file changed, the TechDocs job only when the docs (or the TechDocs workflow itself) changed, and
+# the mirror on every push. A manual run (Actions tab) does all three, which is how the initial <name>-v1.0.0 tags
+# were cut and how a tag that failed to push is retried: tagging skips a tag that already exists, so a re-run costs
+# nothing.
+#
+# Each reusable workflow has its own version in versions/<name>.version (raised in the PR that changes the workflow,
+# enforced by self-ci.yml) and is tagged `<name>-vX.Y.Z` here. A change to one workflow therefore no longer moves the
+# version, or the Renovate pin, of the others. A composite action actions/<short>/ is versioned the same way, in
+# versions/action-<short>.version, and tagged action-<short>-vX.Y.Z.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# One run at a time, none cancelled: two quick merges must not race to the same tag.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release and mirror
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      docs: ${{ steps.scope.outputs.docs }}
+    steps:
+      # The tnoff-ci App token, not GITHUB_TOKEN: the fleet's rulesets name the App as a bypass actor, and a tag
+      # pushed with the default GITHUB_TOKEN triggers no downstream run.
+      - name: Mint App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ secrets.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      # A job cannot filter on `paths:`, so decide here. A push whose previous head is not in the clone (a force
+      # push), and a manual run, do everything.
+      #
+      #   release  a versions/*.version file changed: tag and release what moved.
+      #   docs     docs/, mkdocs.yml, catalog-info.yaml, the root README docs/ symlinks to, or the TechDocs
+      #            workflow this file calls (techdocs-publish-oidc.yml) changed: publish the TechDocs.
+      - name: Scope of the push
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          release=true
+          docs=true
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "${BEFORE}" "${AFTER}")"
+            release=false
+            docs=false
+            if printf '%s\n' "${files}" | grep -qE '^versions/[^/]+\.version$'; then
+              release=true
+            fi
+            docs_re='^(docs/|mkdocs\.yml$|catalog-info\.yaml$|README\.md$)'
+            docs_re+='|^\.github/workflows/(techdocs-publish-oidc|self-cd)\.yml$'
+            if printf '%s\n' "${files}" | grep -qE "${docs_re}"; then
+              docs=true
+            fi
+          fi
+          echo "release: ${release}"
+          echo "docs: ${docs}"
+          {
+            echo "release=${release}"
+            echo "docs=${docs}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Tag and release
+        if: steps.scope.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for vfile in versions/*.version; do
+            name=$(basename "${vfile}" .version)
+            tag="${name}-v$(tr -d '[:space:]' < "${vfile}")"
+            if git ls-remote --tags origin "refs/tags/${tag}" | grep -q .; then
+              echo "${tag} exists -- skipping"
+              continue
+            fi
+            # Notes list only commits that touched this workflow since its own
+            # previous release. --generate-notes would list every PR since the
+            # last tag of ANY workflow, which is mostly other workflows' changes.
+            prev=$(git tag --list "${name}-v*" --sort=-v:refname | head -n 1)
+            notes=$(mktemp)
+            # A composite action `action-<short>` lives in actions/<short>/; a workflow in
+            # .github/workflows/<name>.yml.
+            case "${name}" in
+              action-*) src="actions/${name#action-}" ;;
+              *) src=".github/workflows/${name}.yml" ;;
+            esac
+            if [ -n "${prev}" ]; then
+              git log --format='- %s (%h)' "${prev}..HEAD" -- "${src}" > "${notes}"
+            fi
+            if [ ! -s "${notes}" ]; then
+              echo "Release of \`${src}\`." > "${notes}"
+            fi
+            git tag "${tag}"
+            git push origin "${tag}"
+            gh release create "${tag}" --verify-tag --title "${tag}" --notes-file "${notes}"
+            echo "Released ${tag}"
+          done
+
+      # Last, and even when an earlier step failed: the merge is on main either way and the mirror should see it
+      # (and any tag just pushed). It never fails the run (fail_on_error defaults false); the hourly sweep backstops
+      # a dropped dispatch. The composite is called by local path, like everything in this repo.
+      - name: Mirror to GitLab
+        if: ${{ !cancelled() }}
+        uses: ./actions/mirror-dispatch
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  # This repo's OWN TechDocs publish, by LOCAL path: a PR that edits techdocs-publish-oidc.yml is published with the
+  # edited copy, not last release's.
+  #
+  # Publishes with a short-lived OCI token from this job's GitHub OIDC identity, not a stored S3 key
+  # (tnoff/terraform#217). OCI maps this repo's push to main to the user that may write only
+  # default/component/github-workflows/ in the TechDocs bucket (tnoff/terraform oci/techdocs-publishers.tf). That
+  # trust is keyed on the push's `sub`, not on a workflow file name, so folding the old self-techdocs-publish.yml
+  # into this file keeps it.
+  techdocs:
+    name: Publish TechDocs
+    needs: release
+    if: needs.release.outputs.docs == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/techdocs-publish-oidc.yml
+    with:
+      entity_ref: default/Component/github-workflows
+      techdocs_bucket_name: backstage_techdocs
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
