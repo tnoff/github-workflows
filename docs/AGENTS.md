@@ -4,7 +4,8 @@ Guidance for AI coding agents working in this repository. The catalogue of
 reusable workflows and their cross-repo contracts is in
 [ci-templates.md](ci-templates.md); per-workflow inputs/secrets/outputs are in
 the generated pages under `workflows/`; local setup, linting, and testing are
-in [DEVELOPMENT.md](DEVELOPMENT.md).
+in [DEVELOPMENT.md](DEVELOPMENT.md). What a consumer repo's own workflow files should look
+like is in [repo-shape.md](repo-shape.md).
 
 ## What this repo is
 
