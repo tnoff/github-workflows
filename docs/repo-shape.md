@@ -10,7 +10,7 @@ Some of the shape is enforced outside the repo, not by anything written here:
 
 | What | Where it is enforced |
 |---|---|
-| The `CI result` required check, auto-merge default, branch rulesets and bypass actors | tnoff/terraform `infra/repos.tf` |
+| The `CI result` required check, auto-merge default, branch rulesets, bypass actors and the approval count that makes CODEOWNERS bite | tnoff/terraform `infra/repos.tf` and the `github/repo` module in tnoff/terraform-modules |
 | Which repos may publish TechDocs or push images | tnoff/terraform `oci/` and `trust/` (OIDC trust rules) |
 | Pins are full SHAs; callers match their callees | `check-action-pins`, `check-workflow-contracts` |
 
@@ -22,6 +22,7 @@ Some of the shape is enforced outside the repo, not by anything written here:
 | `.github/workflows/cd.yml` | Everything that runs after a push to `main` |
 | `.github/workflows/scheduled.yml` | Weekly maintenance, and the manual entry point |
 | `.github/workflows/notify-failure.yml` | Discord alert when a non-PR run fails. Stays its own file because a `workflow_run` trigger needs one |
+| `.github/CODEOWNERS` | `* @tnoff`, in every repo (see [CODEOWNERS](#codeowners)) |
 | `renovate.json` | Extends the shared presets (see [Renovate](#renovate)) |
 | `catalog-info.yaml` | Backstage entity, with `backstage.io/techdocs-ref: dir:.` |
 | `mkdocs.yml` and `docs/` | TechDocs (see [TechDocs prerequisite](#techdocs-prerequisite)) |
@@ -81,6 +82,32 @@ steps can live together in `cd.yml`.
 - The cron runs everything: Renovate, branch cleanup and a full tox run on every interpreter.
 - A manual dispatch defaults to Renovate only. Other jobs are opt-in inputs: `branch_cleanup` (boolean) and
   `tox` (`off`, `cache` or `full`).
+- **The cron is the repo's own slot, not a shared one**, so the fleet does not start every weekly run at once.
+  The slot is derived from the repo name: `md5(name)` gives the minute (hex digits 0-1 mod 60), the hour
+  (digits 2-3 mod 24) and the day of week (digits 4-5 mod 7). The formula is `weekly_schedules` in tnoff/terraform
+  `infra/repos.tf`; copy the result into `scheduled.yml` (`playball` is `12 11 * * 6`, `duckdb-httpfs` is
+  `39 15 * * 1`). A second cron for a second job is how forks used to run their upstream checks; do not add one.
+
+## CODEOWNERS
+
+Every repo has `.github/CODEOWNERS` containing `* @tnoff` (checked across all 25, forks included).
+
+What it does today is **less than it looks**. The `github/repo` module derives `require_code_owner_review` from
+the approval count (`required_approving_review_count > 0`), and the count defaults to `0` and is not set in
+`infra/repos.tf`. GitHub treats the code-owner requirement as a condition of requiring approvals, so at `0` it is
+not enforced and review is not requested from the listed owner either. In the fleet's current state the file
+documents ownership and nothing gates on it.
+
+If the count is raised to `1`, both start working. Two consequences to plan for first:
+
+- A solo maintainer cannot approve their own PR, so their PRs would fall through to the repo admin's ruleset
+  bypass.
+- A bot's PR (Renovate) is unaffected, since the owner approving it is not a self-approval. tnoff/github-workflows
+  once carried a `renovate-auto-approve.yml` for this, and it is no longer in the library; bring something back
+  only if the count is raised.
+
+New repos copy the file from an existing one. Do not list a team or a second owner without also changing the
+ruleset, since a listed owner that cannot approve would block the PR once the gate is on.
 
 ## Releases
 
@@ -136,7 +163,63 @@ The publish contract itself is under [TechDocs publish contract](ci-templates.md
 | Image service | database-backup, enheduanna, public-transit, discord-bot, hathor | Adds `Build and scan image` in CI and `push-image` plus `trigger-bump` in CD, gated on `VERSION` and image inputs. Several images in one repo get one push and one bump leg each |
 | Website | personal-website, eastbay | Image shape plus a `smoke-public.yml` probe |
 | Infrastructure | terraform, terraform-admin, docker-apps | Private, so billed. Per-stack plan and apply workflows stay separate; the repo-wide checks are one gated job |
-| Fork | duckdb-httpfs, terraform-provider-github | Library shape; TechDocs publishes the fork's own pages |
+| Fork | playball, MMM-BartTimes, duckdb-httpfs, terraform-provider-github | Library shape plus an upstream-watch job in `scheduled.yml` and a `FORK.md`; see [Forks](#forks) |
+
+## Forks
+
+A fork (playball, MMM-BartTimes, duckdb-httpfs, terraform-provider-github) is a library-shaped repo plus an
+upstream watch, so that falling behind upstream raises an alert instead of going unnoticed. It is otherwise on
+the standard shape, with TechDocs publishing the fork's own pages (`FORK.md` and the like).
+
+### The upstream watch lives in `scheduled.yml`
+
+- It is a job in `scheduled.yml`, not a workflow or a cron of its own. The weekly cron runs it with Renovate and
+  branch cleanup. A manual run defaults to Renovate only, and the watch is an opt-in boolean input
+  (`upstream_check` or `upstream_watch`, default `false`).
+- The job is gated `github.event_name == 'schedule' || inputs.<name>`.
+- Behind upstream **fails the job**. `notify-failure.yml` turns the failed scheduled run into a Discord message,
+  which is how a weekly check reaches a human. Write the cause to the step summary and point the error at the
+  fix (the `FORK.md` section, or the steps in the job's comment).
+- `scheduled.yml` is a fork-only file name, so merging or rebasing onto upstream cannot conflict with it. Keep
+  marker files fork-only for the same reason.
+
+### Which watch to use
+
+| Fork style | Marker file | The job fails when | Repos |
+|---|---|---|---|
+| **Merge-based**: `main` carries our commits and upstream is merged in by hand | `.upstream-sync` holds the last upstream commit merged | upstream's default branch has commits newer than that SHA | playball (`paaatrick/playball` main), MMM-BartTimes (`LostVector/MMM-BartTimes` master) |
+| **Release-based**: the fork is a patch set on an upstream release or branch | `.fork-base` holds the upstream release or commit the fork is built on | upstream's latest release is newer than `.fork-base`, or its release branch has moved past it | duckdb-httpfs, terraform-provider-github |
+
+The merge-based watch compares a recorded SHA rather than the two branches, because syncing through a squashed
+PR never makes upstream's commits ancestors of `main`, so a branch comparison would report "behind" forever.
+Clear a failure by merging upstream into a branch, resolving conflicts and setting `.upstream-sync` to the
+upstream SHA in the same change.
+
+Release-based forks add what their upstream makes necessary, all in the same job:
+
+- duckdb-httpfs also asks whether DuckDB's latest release is newer than `.duckdb-version`, because the extension
+  loads only into the exact release it was built for. The step summary lists the upstream commits not taken and
+  the files both sides changed, which is where conflicts will be. `.fork-branch` names the upstream branch.
+- terraform-provider-github asks first whether an upstream **release** now ships the resource the fork exists
+  for. If so it says to retire the fork, and that answer wins over "rebase", since there is nothing to rebase
+  onto if the fork is about to go away.
+
+### FORK.md
+
+Every fork documents why it exists, what differs from upstream, how to rebase or merge onto upstream, and how to
+retire it. The watch's failure message links to those sections by name, so keep the headings stable
+(duckdb-httpfs: "Rebasing onto upstream", "A new DuckDB release", "Retiring the fork").
+
+### Repo settings
+
+- **Terraform adopts the fork; it cannot create one.** The fork is made by hand with GitHub's Fork button, and
+  the module in `infra/repos.tf` is then imported. A fork of a public repo cannot be private, so forks are
+  public.
+- GitHub is canonical, so issues are turned on in the fork rather than directed upstream.
+- **Merging upstream into `main` is a local merge and push by the repo admin, not a PR.** The ruleset lets the
+  admin bypass, but the `github/repo` module disallows merge commits on a PR (`allow_merge_commit = false`), and
+  squashing an upstream merge would drop upstream's commit identities. Contributions going back to upstream are
+  PRs from branches cut from upstream's default branch.
 
 ## Python code structure
 
@@ -180,6 +263,7 @@ VERSION  CHANGELOG.md  changelog.d/
 4. Collapse the lint-style PR checks into one job and keep tests as a matrix, with one `CI result` gate.
 5. Compare the repo's `renovate.json` with the presets and remove rules that split the `ci tooling` group.
 6. If a check was renamed or removed, change the ruleset in `infra/repos.tf` in the same rollout.
-7. Read the repo's own `AGENTS.md` and `README.md`, then run its own lint and tests from its virtualenv.
-8. After merging, confirm the first `cd.yml` run: the gated jobs are skipped when they should be, and TechDocs
+7. Forks: add the upstream watch to `scheduled.yml` (no cron of its own), the marker file and `FORK.md`.
+8. Read the repo's own `AGENTS.md` and `README.md`, then run its own lint and tests from its virtualenv.
+9. After merging, confirm the first `cd.yml` run: the gated jobs are skipped when they should be, and TechDocs
    published.
