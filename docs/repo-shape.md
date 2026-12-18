@@ -14,6 +14,11 @@ Some of the shape is enforced outside the repo, not by anything written here:
 | Which repos may publish TechDocs or push images | tnoff/terraform `oci/` and `trust/` (OIDC trust rules) |
 | Pins are full SHAs; callers match their callees | `check-action-pins`, `check-workflow-contracts` |
 
+Private repos are the exception to the first row. GitHub rulesets need a public repo or a paid plan, so a private
+repo (tnoff/docker-apps, tnoff/terraform) has no ruleset: `CI result` is not required there, auto-merge is off,
+and a failing PR can be merged. The module only creates a ruleset when the repo is public. The rest of the shape
+applies unchanged; the gate arrives when the repo goes public.
+
 ## Files in every repo
 
 | File | Purpose |
