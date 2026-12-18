@@ -8,6 +8,9 @@ in a generated page under `workflows/` (linked below). This page covers what
 those pages cannot: how the workflows are consumed, the cross-repo contracts,
 and the workflows that are not callable.
 
+How a repo assembles these into its own `ci.yml`, `cd.yml` and `scheduled.yml` is in
+[repo-shape.md](repo-shape.md).
+
 ## Calling a workflow
 
 Consumers pin a **full commit SHA** with a trailing comment naming the
