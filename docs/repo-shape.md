@@ -10,7 +10,7 @@ Some of the shape is enforced outside the repo, not by anything written here:
 
 | What | Where it is enforced |
 |---|---|
-| The `CI result` required check, auto-merge default, branch rulesets, bypass actors and the approval count that makes CODEOWNERS bite | tnoff/terraform `infra/repos.tf` and the `github/repo` module in tnoff/terraform-modules |
+| The `CI result` required check, auto-merge default, branch rulesets, bypass actors and the approval count | tnoff/terraform `infra/repos.tf` and the `github/repo` module in tnoff/terraform-modules |
 | Which repos may publish TechDocs or push images | tnoff/terraform `oci/` and `trust/` (OIDC trust rules) |
 | Pins are full SHAs; callers match their callees | `check-action-pins`, `check-workflow-contracts` |
 
@@ -97,22 +97,21 @@ steps can live together in `cd.yml`.
 
 Every repo has `.github/CODEOWNERS` containing `* @tnoff` (checked across all 25, forks included).
 
-What it does today is **less than it looks**. The `github/repo` module derives `require_code_owner_review` from
-the approval count (`required_approving_review_count > 0`), and the count defaults to `0` and is not set in
-`infra/repos.tf`. GitHub treats the code-owner requirement as a condition of requiring approvals, so at `0` it is
-not enforced and review is not requested from the listed owner either. In the fleet's current state the file
-documents ownership and nothing gates on it.
+Its job is notification: GitHub requests a review from the owner on every PR, so the maintainer is tagged on
+Renovate's PRs and release PRs. This works with no approval required (recent Renovate PRs in s3-client,
+github-workflows and hathor all carry `tnoff` as a requested reviewer, requested by the CI App).
 
-If the count is raised to `1`, both start working. Two consequences to plan for first:
+It is **not a merge gate**, and it is not meant to be. How many approvals a PR needs is set in the branch ruleset,
+by `required_approving_review_count` on the `github/repo` module (default `0`, not set in `infra/repos.tf`). The
+module derives `require_code_owner_review` from that count, so the gate turns on only if the count is raised.
+Before raising it, plan for two things:
 
 - A solo maintainer cannot approve their own PR, so their PRs would fall through to the repo admin's ruleset
   bypass.
-- A bot's PR (Renovate) is unaffected, since the owner approving it is not a self-approval. tnoff/github-workflows
-  once carried a `renovate-auto-approve.yml` for this, and it is no longer in the library; bring something back
-  only if the count is raised.
+- A bot's PR (Renovate) is unaffected, since the owner approving it is not a self-approval.
 
-New repos copy the file from an existing one. Do not list a team or a second owner without also changing the
-ruleset, since a listed owner that cannot approve would block the PR once the gate is on.
+New repos copy the file from an existing one. Do not list a second owner or a team without deciding whether it
+should also gate merges, since once the count is above zero a listed owner who cannot approve would block the PR.
 
 ## Releases
 
