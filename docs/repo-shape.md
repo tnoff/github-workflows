@@ -17,7 +17,7 @@ Some of the shape is enforced outside the repo, not by anything written here:
 Private repos are the exception to the first row. GitHub rulesets need a public repo or a paid plan, so a private
 repo (tnoff/docker-apps, tnoff/terraform) has no ruleset: `CI result` is not required there, auto-merge is off,
 and a failing PR can be merged. The module only creates a ruleset when the repo is public. The rest of the shape
-applies unchanged; the gate arrives when the repo goes public.
+applies unchanged. A ruleset appears only if the repo is made public (docker-apps cannot be; its contents are moving to a new repo).
 
 ## Files in every repo
 
