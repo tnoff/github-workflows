@@ -97,6 +97,17 @@
       "datasourceTemplate": "github-tags",
       "extractVersionTemplate": "^{{{depName}}}-(?<version>v\\d+\\.\\d+\\.\\d+)$",
       "versioningTemplate": "semver"
+    },
+    {
+      "description": "Track the observability-lint pin. Repos run it in CI from its release tag (`pip install \"git+https://github.com/tnoff/observability-lint@vX.Y.Z\"`, it is not on PyPI), a shell line that neither the github-actions nor the pep621 manager reads, so the pin sat on an old version unnoticed (oci-monitoring-exporter was two releases behind). Scoped to workflow files, so the update joins the `ci tooling` group (test- prefix) above and never cuts a release; a mention in a doc is not tracked.",
+      "customType": "regex",
+      "fileMatch": [
+        "^\\.github/workflows/[^/]+\\.ya?ml$"
+      ],
+      "matchStrings": [
+        "git\\+https://github\\.com/(?<depName>tnoff/observability-lint)@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "github-tags"
     }
   ]
 }
