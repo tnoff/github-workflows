@@ -305,6 +305,7 @@ move.
 | Preset | Use |
 |---|---|
 | `default-github` | Fleet defaults, including the `tnoff/github-workflows` pin tracker. A bare-SHA `uses:` gets no updates from the built-in `github-actions` manager, so the regex manager here is what keeps those pins moving |
+| `default-github` (also) | Tracks the `observability-lint` pin in a workflow's `pip install "git+https://github.com/tnoff/observability-lint@vX.Y.Z"` line, in the `ci tooling` group |
 | `python` | Python repos: branch prefixes, grouping |
 | `no-automerge` | Extend **last** in repos without a ruleset (private, no required checks). A top-level `"automerge": false` loses to the more specific preset `packageRules`, so it has to be a catch-all rule listed after them |
 | `default` | Legacy GitLab-era preset, kept for repos not yet moved |
