@@ -81,6 +81,7 @@ Per-workflow inputs, secrets and outputs are on the linked generated pages.
 | Automation | [`renovate`](workflows/renovate.md) | Self-hosted Renovate as the `tnoff-ci` App (keeps per-repo `renovate.json`); run on a schedule | none (App token) |
 | Automation | [`branch-cleanup`](workflows/branch-cleanup.md) | Prune stale automation branches (see [runbook](#branch-cleanup)) | none |
 | Automation | [`discord-notify`](workflows/discord-notify.md) | Failure embed to a Discord webhook. `source_*` inputs exist because a reusable workflow runs inside the caller's run, so `github.run_id` etc. describe the caller; set them when reporting on a run that already finished | none |
+| Automation | [`ci-failure-record`](workflows/ci-failure-record.md) | JSON record of a failed run (failed jobs and steps) written to the `ci_failures` bucket over OIDC, 14-day lifecycle, so agents can read what `#ci-failures` shows. A separate file from `discord-notify` because it needs `id-token: write`, which a caller that grants none would reject at startup. Best-effort: call it as its own job, no `needs` on the Discord post | none |
 | Docs | [`techdocs-publish`](workflows/techdocs-publish.md) | Build mkdocs with `@techdocs/cli` and publish to the TechDocs S3 bucket (see [contract](#techdocs-publish-contract)) | none |
 
 ## Composite actions
