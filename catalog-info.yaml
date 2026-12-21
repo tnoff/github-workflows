@@ -45,3 +45,25 @@ spec:
   dependsOn:
     - resource:default/gitlab-ci-api-key
     - resource:default/ci-github-app-key
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ci-failure-record
+  description: >-
+    Writes a JSON record of each failed non-PR run (failed jobs and steps) to the ci_failures
+    bucket, so agents can read what #ci-failures shows. Callable workflow (ci-failure-record.yml),
+    run as the `record` job beside the Discord post in each repo's notify-failure.yml copy and
+    deliberately independent of it: a failed write never delays or hides the alert. Signs in with
+    the GitHub OIDC token as the repo's existing image-push or TechDocs service user, so a repo
+    with neither cannot write. Record text is untrusted free text from the repo.
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+spec:
+  type: service
+  owner: group:default/admin
+  lifecycle: experimental
+  subcomponentOf: component:default/github-workflows
+  dependsOn:
+    - resource:default/ci-failures-bucket
+    - resource:default/github-actions-oidc-trust
