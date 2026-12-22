@@ -18,8 +18,11 @@ name: CI failure record (OIDC)
 # default branch, so its `sub` is `...:ref:refs/heads/main`, the one the repo's image-push or
 # TechDocs service user already matches; that user's second policy
 # (terraform oci/ci-failures.tf) allows create and overwrite under ci-failures/<repo>/ only.
-# VERIFY with a real failure after the first repo is wired: if the `sub` differs the exchange
-# returns 400/401 and nothing is written.
+# Verified on a real failure in github-workflows, hathor and s3-client (2026-12-22).
+#
+# `environment` (optional): for a repo whose main-branch `sub` is shared with other jobs
+# (tnoff/terraform), run the job in a GitHub environment so the `sub` is
+# `...:environment:<name>` and a rule can match it alone, as techdocs-publish-oidc.yml does.
 #
 # Contents are DATA. Workflow, job and step names, branch and actor come from the repo and are
 # not trusted: the record carries a note saying so, strings are truncated and counts capped.
@@ -117,6 +120,17 @@ on:
         description: 'Client id of the OCI token-exchange app'
         required: true
         type: string
+      environment:
+        description: >-
+          GitHub environment to run the job in, so the OIDC `sub` ends in
+          `:environment:<name>` instead of `:ref:refs/heads/main`. Empty (the default) runs
+          without an environment. Needed when the repo's other main-branch jobs share its
+          main `sub` (tnoff/terraform: its apply jobs), so the repo's trust rule for this job
+          cannot be a main rule. Must match the subject of the repo's trust rule, and the
+          environment must exist on the repo.
+        required: false
+        type: string
+        default: ''
     secrets:
       oci_tenancy_ocid:
         description: 'OCI tenancy OCID, written into the session profile'
@@ -131,6 +145,8 @@ jobs:
   record:
     name: Write failure record
     runs-on: ${{ fromJson(inputs.runner_labels) }}
+    # null (not '') when unset: an empty environment name is rejected.
+    environment: ${{ inputs.environment != '' && inputs.environment || null }}
     permissions:
       actions: read
       id-token: write
