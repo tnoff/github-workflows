@@ -8,6 +8,7 @@
 | Name | Description | Type | Default | Required |
 | :--- | :---------- | :--- | :------ | :------: |
 | bucket_name | Bucket the record is written to | `string` | `ci_failures` | no |
+| environment | GitHub environment to run the job in, so the OIDC `sub` ends in `:environment:<name>` instead of `:ref:refs/heads/main`. Empty (the default) runs without an environment. Needed when the repo's other main-branch jobs share its main `sub` (tnoff/terraform: its apply jobs), so the repo's trust rule for this job cannot be a main rule. Must match the subject of the repo's trust rule, and the environment must exist on the repo. | `string` | `` | no |
 | oci_cli_version | Pinned oci-cli version installed with pip | `string` | `3.95.1` | no |
 | oci_namespace | OCI Object Storage namespace of the bucket | `string` | `tnoff` | no |
 | oci_region | Region of the bucket | `string` | `us-sanjose-1` | no |
