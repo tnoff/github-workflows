@@ -62,7 +62,7 @@ metadata:
 spec:
   type: service
   owner: group:default/admin
-  lifecycle: experimental
+  lifecycle: production
   subcomponentOf: component:default/github-workflows
   dependsOn:
     - resource:default/ci-failures-bucket
