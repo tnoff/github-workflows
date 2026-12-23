@@ -110,7 +110,7 @@ Before raising it, plan for two things:
   bypass.
 - A bot's PR (Renovate) is unaffected, since the owner approving it is not a self-approval.
 
-New repos copy the file from an existing one. Do not list a second owner or a team without deciding whether it
+New repos get the file from the [scaffold](#starting-a-new-repo). Do not list a second owner or a team without deciding whether it
 should also gate merges, since once the count is above zero a listed owner who cannot approve would block the PR.
 
 ## Releases
@@ -255,6 +255,19 @@ VERSION  CHANGELOG.md  changelog.d/
   named `release.yml` or similar.
 - Never force-push.
 - Images run on ARM64 (OKE Ampere A1). Flag any base image that is amd64-only.
+
+## Starting a new repo
+
+Python libraries start from a [copier](https://copier.readthedocs.io) template, `scaffold/python-library/` in
+tnoff/terraform (see its `scaffold/README.md`). It writes the files in [Files in every repo](#files-in-every-repo)
+from tnoff/s3-client, the reference implementation, and a `TERRAFORM.md` listing the other half: the
+`infra/repos.tf` module (which gives the repo its `CI result` ruleset and secrets) and, after the first apply,
+the TechDocs publisher entry in `oci/techdocs-publishers.tf`.
+
+Limits: libraries only (an image service starts from the library and adds the image jobs by hand, copying
+database-backup), no `copier update` for existing repos, and the template's workflow pins are refreshed by hand
+until a new repo's first Renovate run catches them up. When the shape changes, change the template in the same
+sweep.
 
 ## Adopting the shape in a repo
 
