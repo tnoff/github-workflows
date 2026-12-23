@@ -12,7 +12,7 @@
 | bump_type | Semver level to bump: major, minor, or patch | `string` | `patch` | no |
 | changelog_dir | Directory holding unassembled changelog fragments. With version_files_command set it is resolved beside each bumped version file (<dir of the version file>/<changelog_dir>), one fragment per bumped file, instead of at the repo root. | `string` | `changelog.d` | no |
 | paths | JSON array of glob patterns; at least one must match a changed file to trigger a bump (e.g., ["src/**", "package.json"]). Empty array (default) means always run. | `string` | `[]` | no |
-| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
+| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-slim"]` | no |
 | version_file | Path to version file | `string` | `VERSION` | no |
 | version_file_type | File type: 'plain' (raw text) or 'json' | `string` | `plain` | no |
 | version_files_command | Bash command, run from the repo root on the PR branch, that prints the version files to bump -- one path per line, relative to the repo root. Replaces version_file when set (all files share version_file_type and version_json_key). BASE_REF is in its environment, so it can diff against origin/$BASE_REF. Print nothing when no file needs a bump; a non-zero exit fails the job. A listed file that does not exist on the base branch is skipped. Refused for fork PRs. Empty (default) bumps version_file alone. | `string` | `` | no |

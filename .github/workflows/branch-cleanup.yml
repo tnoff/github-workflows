@@ -26,7 +26,7 @@ on:
         description: 'Runner labels as JSON array (e.g., ["self-hosted", "oke"])'
         required: false
         type: string
-        default: '["ubuntu-24.04"]'
+        default: '["ubuntu-slim"]'
       branch_pattern:
         description: 'ERE of branch names eligible for deletion'
         required: false

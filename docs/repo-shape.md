@@ -248,9 +248,11 @@ VERSION  CHANGELOG.md  changelog.d/
 
 - Composite actions and reusable workflows are SHA-pinned with a `# <name>-vX.Y.Z` comment, and Renovate moves
   the pins.
-- Runners are `ubuntu-26.04`. The two lightest PR jobs, `Detect what changed` and `CI result`, are on
-  `ubuntu-slim` as a trial in tnoff/terraform, tnoff/docker-apps and tnoff/s3-client (tnoff/docker-apps#1872).
-  `ubuntu-slim` has no Docker, `sudo` or `container:`, so anything using those stays on `ubuntu-26.04`.
+- Runners are `ubuntu-26.04`, except jobs that only read a diff, call `gh` or post a message, which use the
+  1 vCPU `ubuntu-slim` (tnoff/docker-apps#1872): `Detect what changed` and `CI result` in every repo, the
+  push-to-main `scope` and `bump` jobs, and the shared `branch-cleanup`, `bump-version`, `discord-notify` and
+  `trigger-bump-dispatch` workflows by default. `ubuntu-slim` has no Docker daemon, `sudo` or `container:`, so
+  anything using those, plus tox, TechDocs publish and the image jobs, stays on `ubuntu-26.04`.
 - Read **every** file in `.github/workflows/` before deleting any. Image repos hide push and bump jobs in files
   named `release.yml` or similar.
 - Never force-push.
