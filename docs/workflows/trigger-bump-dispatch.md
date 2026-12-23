@@ -11,7 +11,7 @@
 | fail_on_error | Whether a failed dispatch fails this workflow. Defaults false, matching the GitLab job's allow_failure: true -- the image is already pushed, so a downstream automation hiccup should not retroactively fail the producer. | `boolean` | `false` | no |
 | image | Full image reference without a tag. Recorded in the dispatch payload and the log line; NOT used to decide what gets rewritten. | `string` | n/a | yes |
 | image_tag | Tag to pin to, normally the short commit SHA | `string` | n/a | yes |
-| runner_labels | Runner labels as JSON array | `string` | `["ubuntu-24.04"]` | no |
+| runner_labels | Runner labels as JSON array | `string` | `["ubuntu-slim"]` | no |
 | target_repo | owner/repo of the GitOps repository to dispatch to | `string` | `tnoff/docker-apps` | no |
 
 ## Secrets
