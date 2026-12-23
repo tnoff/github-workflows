@@ -47,8 +47,9 @@ Rules that follow from SHA pinning:
 - `check-action-pins` and the `check-action-sha-pin` pre-commit hook enforce
   that every `uses:` is a 40-character SHA.
 - Every callable workflow takes `runner_labels` (JSON array, default
-  `["ubuntu-24.04"]`, except `branch-cleanup`, `bump-version`, `discord-notify` and `trigger-bump-dispatch`,
-  which default to `["ubuntu-slim"]`: they only read a diff, call `gh` or post to Discord). Those with an `allow_fork_prs` input default to
+  `["ubuntu-24.04"]`, except `assemble-changelog`, `branch-cleanup`, `bump-version`, `check-action-pins`,
+  `check-pr-labels`, `discord-notify`, `mirror-dispatch`, `release`, `tag` and `trigger-bump-dispatch`,
+  which default to `["ubuntu-slim"]`: they only read a diff, call `git` or `gh`, or post to Discord). Those with an `allow_fork_prs` input default to
   skipping fork PRs, so they never run untrusted code with the caller's
   secrets.
 

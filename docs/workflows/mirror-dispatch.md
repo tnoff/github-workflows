@@ -8,7 +8,7 @@
 | Name | Description | Type | Default | Required |
 | :--- | :---------- | :--- | :------ | :------: |
 | fail_on_error | Whether a failed dispatch fails this workflow. Defaults false: the hourly sweep mirrors the repo anyway, so a failed dispatch is only extra lag. | `boolean` | `false` | no |
-| runner_labels | Runner labels as JSON array | `string` | `["ubuntu-24.04"]` | no |
+| runner_labels | Runner labels as JSON array | `string` | `["ubuntu-slim"]` | no |
 | target_repo | owner/repo that hosts fleet-mirror.yml | `string` | `tnoff/github-workflows` | no |
 
 ## Secrets

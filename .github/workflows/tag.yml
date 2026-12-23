@@ -56,7 +56,7 @@ on:
         description: 'Runner labels as JSON array (e.g., ["self-hosted", "oke"])'
         required: false
         type: string
-        default: '["ubuntu-24.04"]'
+        default: '["ubuntu-slim"]'
     secrets:
       app_client_id:
         description: >-
