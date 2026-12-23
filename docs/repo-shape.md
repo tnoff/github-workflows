@@ -250,8 +250,9 @@ VERSION  CHANGELOG.md  changelog.d/
   the pins.
 - Runners are `ubuntu-26.04`, except jobs that only read a diff, call `gh` or post a message, which use the
   1 vCPU `ubuntu-slim` (tnoff/docker-apps#1872): `Detect what changed` and `CI result` in every repo, the
-  push-to-main `scope` and `bump` jobs, and the shared `branch-cleanup`, `bump-version`, `discord-notify` and
-  `trigger-bump-dispatch` workflows by default. `ubuntu-slim` has no Docker daemon, `sudo` or `container:`, so
+  push-to-main `scope` and `bump` jobs, and ten of the shared workflows by default (the list is in
+  [ci-templates.md](ci-templates.md)). `check-workflow-contracts` stays on the standard runner: it needs PyYAML,
+  which the slim image does not list. `ubuntu-slim` has no Docker daemon, `sudo` or `container:`, so
   anything using those, plus tox, TechDocs publish and the image jobs, stays on `ubuntu-26.04`.
 - Read **every** file in `.github/workflows/` before deleting any. Image repos hide push and bump jobs in files
   named `release.yml` or similar.

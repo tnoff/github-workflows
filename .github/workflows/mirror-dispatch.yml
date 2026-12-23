@@ -39,7 +39,7 @@ on:
         description: 'Runner labels as JSON array'
         required: false
         type: string
-        default: '["ubuntu-24.04"]'
+        default: '["ubuntu-slim"]'
     secrets:
       app_client_id:
         description: >-

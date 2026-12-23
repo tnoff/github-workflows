@@ -9,7 +9,7 @@
 | :--- | :---------- | :--- | :------ | :------: |
 | changelog_dir | Directory of unassembled fragments; only read when gate_on_fragments is true | `string` | `changelog.d` | no |
 | gate_on_fragments | Set true on repos wired for assemble-changelog. When changelog fragments are still pending, this job defers (tag_created=false) so assemble-changelog folds and pushes first; that push fires a follow-up run where the fragment directory is empty, this gate passes, and tag/release run against the assembled changelog. | `boolean` | `false` | no |
-| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
+| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-slim"]` | no |
 | version_file | Path to the version file | `string` | `VERSION` | no |
 | version_file_type | File type: 'plain' or 'json' | `string` | `plain` | no |
 | version_json_key | Key holding the version when version_file_type is json | `string` | `version` | no |

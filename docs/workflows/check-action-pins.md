@@ -8,7 +8,7 @@
 | Name | Description | Type | Default | Required |
 | :--- | :---------- | :--- | :------ | :------: |
 | allow_fork_prs | Allow fork PRs to run this workflow (set false for self-hosted runners) | `boolean` | `true` | no |
-| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
+| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-slim"]` | no |
 | workflow_dir | Directory containing workflow files to scan | `string` | `.github/workflows` | no |
 
 

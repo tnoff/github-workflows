@@ -8,6 +8,6 @@
 | Name | Description | Type | Default | Required |
 | :--- | :---------- | :--- | :------ | :------: |
 | changelog_file | Path to the assembled changelog | `string` | `CHANGELOG.md` | no |
-| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
+| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-slim"]` | no |
 | tag_created | Whether the tag workflow actually created a tag | `string` | n/a | yes |
 | version | Tag to release, with leading v (from the tag workflow) | `string` | n/a | yes |

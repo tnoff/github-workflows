@@ -11,7 +11,7 @@
 | require_all_labels | If true, PR must have ALL specified labels. If false, ANY label is sufficient. | `boolean` | `false` | no |
 | require_merged | If true, PR must be merged. If false, just check labels. | `boolean` | `true` | no |
 | required_labels | Comma-separated list of labels required (e.g., "build-docker,deploy") | `string` | `build-docker` | no |
-| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-24.04"]` | no |
+| runner_labels | Runner labels as JSON array (e.g., ["self-hosted", "oke"]) | `string` | `["ubuntu-slim"]` | no |
 
 
 
