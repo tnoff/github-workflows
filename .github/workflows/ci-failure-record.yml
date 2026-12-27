@@ -111,7 +111,7 @@ on:
         required: false
         type: string
         # renovate: datasource=pypi depName=oci-cli
-        default: '3.95.1'
+        default: '3.99.1'
       oidc_exchange_domain_url:
         description: 'Identity domain URL the OCI token exchange is POSTed to (<this>/oauth2/v1/token)'
         required: true
