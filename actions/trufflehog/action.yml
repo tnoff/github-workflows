@@ -47,7 +47,7 @@ runs:
 
     - name: Scan pull request commits
       if: github.event_name == 'pull_request' && inputs.full_history != 'true'
-      uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821  # v3.100.2
+      uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47  # v3.101.0
       with:
         path: ./
         base: ${{ github.event.pull_request.base.sha }}
@@ -56,7 +56,7 @@ runs:
 
     - name: Scan full history
       if: github.event_name != 'pull_request' || inputs.full_history == 'true'
-      uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821  # v3.100.2
+      uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47  # v3.101.0
       with:
         path: ./
         extra_args: ${{ steps.excludes.outputs.flag }} ${{ inputs.extra_args }}
