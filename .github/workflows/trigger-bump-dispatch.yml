@@ -145,14 +145,16 @@ jobs:
 
           echo "Dispatching ${BUMP_SOURCE} bump to ${TARGET_REPO}: ${IMAGE:-<unset>}:${IMAGE_TAG}"
 
+          # --raw-field, not --field: --field turns a value that looks like a number into a JSON integer, so a short SHA
+          # such as 0803680 arrived as 803680 and pinned an image tag that does not exist.
           if gh api "repos/${TARGET_REPO}/dispatches" \
               --method POST \
-              --field event_type=bump-image-pin \
-              --field "client_payload[source]=${BUMP_SOURCE}" \
-              --field "client_payload[image]=${IMAGE}" \
-              --field "client_payload[image_tag]=${IMAGE_TAG}" \
-              --field "client_payload[source_repo]=${SOURCE_REPO}" \
-              --field "client_payload[source_sha]=${SOURCE_SHA}"; then
+              --raw-field event_type=bump-image-pin \
+              --raw-field "client_payload[source]=${BUMP_SOURCE}" \
+              --raw-field "client_payload[image]=${IMAGE}" \
+              --raw-field "client_payload[image_tag]=${IMAGE_TAG}" \
+              --raw-field "client_payload[source_repo]=${SOURCE_REPO}" \
+              --raw-field "client_payload[source_sha]=${SOURCE_SHA}"; then
             echo "Dispatch accepted."
           else
             fail "repository_dispatch to ${TARGET_REPO} failed"

@@ -69,9 +69,9 @@ runs:
         echo "Dispatching mirror of ${repo} (${SOURCE_SHA:0:8}) to ${TARGET_REPO}"
         if gh api "repos/${TARGET_REPO}/dispatches" \
             --method POST \
-            --field event_type=mirror-repo \
-            --field "client_payload[repo]=${repo}" \
-            --field "client_payload[sha]=${SOURCE_SHA}"; then
+            --raw-field event_type=mirror-repo \
+            --raw-field "client_payload[repo]=${repo}" \
+            --raw-field "client_payload[sha]=${SOURCE_SHA}"; then
           echo "Dispatch accepted."
         else
           fail "repository_dispatch to ${TARGET_REPO} failed"
