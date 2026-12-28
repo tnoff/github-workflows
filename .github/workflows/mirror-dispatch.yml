@@ -96,11 +96,13 @@ jobs:
           [ -n "${repo}" ] || fail "could not derive the repo name from ${SOURCE_REPO}"
 
           echo "Dispatching mirror of ${repo} (${SOURCE_SHA:0:8}) to ${TARGET_REPO}"
+          # --raw-field, not --field: --field turns a value that looks like a number into a JSON integer, so a short SHA
+          # such as 0803680 arrived as 803680 and pinned an image tag that does not exist.
           if gh api "repos/${TARGET_REPO}/dispatches" \
               --method POST \
-              --field event_type=mirror-repo \
-              --field "client_payload[repo]=${repo}" \
-              --field "client_payload[sha]=${SOURCE_SHA}"; then
+              --raw-field event_type=mirror-repo \
+              --raw-field "client_payload[repo]=${repo}" \
+              --raw-field "client_payload[sha]=${SOURCE_SHA}"; then
             echo "Dispatch accepted."
           else
             fail "repository_dispatch to ${TARGET_REPO} failed"
