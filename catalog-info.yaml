@@ -22,6 +22,7 @@ metadata:
     backstage.io/techdocs-ref: dir:.
 spec:
   type: library
+  system: shared-libraries
   owner: group:default/admin
   lifecycle: production
 ---
@@ -39,6 +40,7 @@ metadata:
     backstage.io/techdocs-ref: dir:.
 spec:
   type: service
+  system: ci-federation
   owner: group:default/admin
   lifecycle: production
   subcomponentOf: component:default/github-workflows
@@ -61,6 +63,7 @@ metadata:
     backstage.io/techdocs-ref: dir:.
 spec:
   type: service
+  system: ci-federation
   owner: group:default/admin
   lifecycle: production
   subcomponentOf: component:default/github-workflows
