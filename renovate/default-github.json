@@ -63,6 +63,16 @@
       ],
       "pinDigests": true,
       "additionalBranchPrefix": "dev-"
+    },
+    {
+      "description": "The one-time `pin dependencies` PR only writes down the digest a tag already resolves to, so the image's contents do not change and it should not cut a release: test- keeps bump-version from firing. Later `digest` updates (the publisher refreshed the tag) keep the dev- prefix above, because those do change the image and must ship.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "pinDigest"
+      ],
+      "additionalBranchPrefix": "test-"
     }
   ],
   "customManagers": [
