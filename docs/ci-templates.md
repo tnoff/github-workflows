@@ -239,6 +239,30 @@ models this as the `image-bump` API.)
 - Details of the receiving side are in the docker-apps TechDocs
   (image promotion).
 
+### Chart bumps
+
+A producer that ships Helm charts (see `helm-push-oidc`) sends the same workflow a second kind of request after
+its charts are pushed: `event_type: bump-chart-pin` with `chart_version` (the version just published) and
+`image_tag` (the image the charts run). docker-apps maps `bump_source` to the file that pins the charts and opens a
+PR that moves the pinned versions. It is the same gate as an image bump: nothing deploys until that PR merges.
+
+```yaml
+  trigger-chart-bump:
+    needs: publish-chart
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@<sha>
+    with:
+      bump_source: my-app
+      event_type: bump-chart-pin
+      chart_version: ${{ needs.release.outputs.version }}
+      image: ${{ needs.push-image.outputs.image }}
+      image_tag: ${{ needs.push-image.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+```
+
+Such a producer stops sending image bumps: the image tag is the chart's `appVersion`, so the chart bump moves it too.
+
 ## TechDocs publish contract
 
 Backstage runs with `techdocs.builder: external`: the backend only reads from
