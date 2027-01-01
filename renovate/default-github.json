@@ -55,6 +55,14 @@
       ],
       "groupName": "ci tooling",
       "additionalBranchPrefix": "test-"
+    },
+    {
+      "description": "Pin every Dockerfile base image to its digest (`FROM node:26-trixie-slim@sha256:...`). The tags are floating (`node:26-trixie-slim`, `python:3.15-slim`), so when a publisher refreshes one in place (a new Debian or Alpine patch build under the same tag) Renovate saw no update and nothing rebuilt our images; OS-package findings such as busybox and OpenSSL sat in images that never had a reason to rebuild. With a digest pinned, a refresh becomes an ordinary `dockerfile` update PR that goes through each repo's normal flow (CI, the dev- VERSION bump, image build, docker-apps pin bump). The dev- prefix is set here as well, not only in a repo's own rule, so a repo without that rule still releases: without a VERSION bump a digest PR would merge and never reach the cluster. Not grouped, on purpose: a running-code dependency wants a single commit to revert (see the CI-only group above). Renovate opens one PR per distinct base image tag per repo, each touching every Dockerfile that uses it.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "pinDigests": true,
+      "additionalBranchPrefix": "dev-"
     }
   ],
   "customManagers": [
