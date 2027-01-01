@@ -1,0 +1,240 @@
+name: Helm push (OIDC)
+
+# Reusable workflow: package an app's Helm chart(s) and push them to OCIR as OCI artifacts, logging in WITHOUT a
+# stored token. The login is docker-push-oidc.yml's, copied (the two are meant to stay easy to diff): the job
+# exchanges its own GitHub OIDC token for a short-lived OCI session token and uses it to sign a request to the
+# registry's token endpoint, which returns a bearer token (`helm registry login -u BEARER_TOKEN`). Which OCI user the
+# job becomes, and which repositories it may push to, is decided in OCI (tnoff/terraform oci/ocir-pushers.tf); nothing
+# here chooses an identity. A NEW FILE for the same reason docker-push-oidc.yml is: it needs `id-token: write`.
+#
+# Helm pushes a chart to the OCIR repository named after the chart, so a chart's `name:` must be an OCIR repository the
+# caller's identity may push (ocir_repos in ocir-pushers.tf). The caller passes the versions, so one number can name
+# the chart and the image it runs; Chart.yaml versions in the repo are placeholders.
+#
+# Two kinds of chart, both optional:
+#   chart_dir          a chart in the repo (templates, values), packaged as it is.
+#   observability_dir  a kustomize directory (the alert rules and dashboards Flux applies today). It is rendered with
+#                      `kubectl kustomize` and wrapped in a generated chart whose one template emits the result
+#                      VERBATIM (.Files.Get, never re-templated), so Grafana's `{{ $labels.x }}` survives and the
+#                      files stay plain YAML for observability-lint.
+#
+# Re-running a push for the same version overwrites the tag (the OCIR repositories are not immutable), so a retry
+# after a partial failure is safe.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Chart version (semver, no leading v), the same for every chart pushed'
+        required: true
+        type: string
+      app_version:
+        description: 'appVersion recorded in each chart, normally the tag of the image built with it'
+        required: true
+        type: string
+      chart_dir:
+        description: 'Directory of a chart to package as it is (contains Chart.yaml); empty to skip'
+        required: false
+        type: string
+        default: 'chart'
+      observability_dir:
+        description: >-
+          Kustomize directory to wrap in a generated chart (rendered with `kubectl kustomize`); empty to skip.
+          Needs observability_chart_name.
+        required: false
+        type: string
+        default: ''
+      observability_chart_name:
+        description: 'Name of the generated chart: also the OCIR repository it is pushed to'
+        required: false
+        type: string
+        default: ''
+      runner_labels:
+        description: 'Runner labels as JSON array'
+        required: false
+        type: string
+        default: '["ubuntu-26.04"]'
+      oidc_exchange_domain_url:
+        description: 'Identity domain URL the OCI token exchange is POSTed to (<this>/oauth2/v1/token)'
+        required: true
+        type: string
+      oidc_exchange_client_id:
+        description: 'Client id of the OCI token-exchange app'
+        required: true
+        type: string
+      registry:
+        description: 'OCIR registry host, e.g. iad.ocir.io'
+        required: true
+        type: string
+      namespace:
+        description: 'OCI object storage namespace'
+        required: true
+        type: string
+    secrets:
+      oidc_exchange_client_secret:
+        description: >-
+          Client secret of the OCI token-exchange app. It only authenticates the app and
+          is useless without a GitHub token that the OCI trust accepts.
+        required: true
+      oci_tenancy_ocid:
+        description: 'OCI tenancy OCID, written into the session profile'
+        required: true
+    outputs:
+      charts:
+        description: 'The pushed chart references, one per line, each <registry>/<namespace>/<name>:<version>'
+        value: ${{ jobs.push.outputs.charts }}
+
+jobs:
+  push:
+    name: Package and push
+    runs-on: ${{ fromJson(inputs.runner_labels) }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      charts: ${{ steps.push.outputs.charts }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+
+      - name: Package the charts
+        env:
+          VERSION: ${{ inputs.version }}
+          APP_VERSION: ${{ inputs.app_version }}
+          CHART_DIR: ${{ inputs.chart_dir }}
+          OBS_DIR: ${{ inputs.observability_dir }}
+          OBS_NAME: ${{ inputs.observability_chart_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "${VERSION}" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::version '${VERSION}' is not a semver (no leading v)"
+            exit 1
+          fi
+          if [ -z "${CHART_DIR}" ] && [ -z "${OBS_DIR}" ]; then
+            echo "::error::nothing to push: set chart_dir and/or observability_dir"
+            exit 1
+          fi
+          out="${RUNNER_TEMP}/charts"
+          mkdir -p "${out}"
+
+          if [ -n "${CHART_DIR}" ]; then
+            helm package "${CHART_DIR}" --version "${VERSION}" --app-version "${APP_VERSION}" --destination "${out}"
+          fi
+
+          if [ -n "${OBS_DIR}" ]; then
+            if [ -z "${OBS_NAME}" ]; then
+              echo "::error::observability_dir needs observability_chart_name"
+              exit 1
+            fi
+            gen="${RUNNER_TEMP}/obs-chart/${OBS_NAME}"
+            mkdir -p "${gen}/templates" "${gen}/files"
+            kubectl kustomize "${OBS_DIR}" > "${gen}/files/manifests.yaml"
+            {
+              echo "apiVersion: v2"
+              echo "name: ${OBS_NAME}"
+              echo "description: \"Alert rules and dashboards, as rendered by kubectl kustomize ${OBS_DIR}\""
+              echo "type: application"
+              echo "version: 0.0.0"
+              echo "appVersion: \"0.0.0\""
+            } > "${gen}/Chart.yaml"
+            # One template that emits the rendered manifests untouched. Files.Get returns the file's bytes, which
+            # Helm does not evaluate again, so `{{ $labels.x }}` in an alert rule is left alone.
+            printf '%s\n' '{{ .Files.Get "files/manifests.yaml" }}' > "${gen}/templates/manifests.yaml"
+            helm package "${gen}" --version "${VERSION}" --app-version "${APP_VERSION}" --destination "${out}"
+          fi
+          ls -l "${out}"
+
+      - name: Exchange the GitHub OIDC token for an OCI session token
+        env:
+          DOMAIN_URL: ${{ inputs.oidc_exchange_domain_url }}
+          CLIENT_ID: ${{ inputs.oidc_exchange_client_id }}
+          CLIENT_SECRET: ${{ secrets.oidc_exchange_client_secret }}
+          TENANCY_OCID: ${{ secrets.oci_tenancy_ocid }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::no OIDC token endpoint: the calling job needs 'permissions: id-token: write'"
+            exit 1
+          fi
+          jwt=$(curl -sSf -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}" | jq -r .value)
+          echo "::add-mask::${jwt}"
+
+          install -d -m 700 "${HOME}/.oci"
+          key="${HOME}/.oci/oidc_key.pem"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "${key}" 2>/dev/null
+          chmod 600 "${key}"
+          der_b64=$(openssl rsa -in "${key}" -pubout -outform DER 2>/dev/null | base64 -w0)
+          fingerprint=$(openssl rsa -in "${key}" -pubout -outform DER 2>/dev/null \
+            | openssl md5 -c | sed 's/^.*= //')
+
+          body=$(mktemp)
+          code=$(curl -sS -o "${body}" -w '%{http_code}' \
+            -X POST "${DOMAIN_URL}/oauth2/v1/token" \
+            -u "${CLIENT_ID}:${CLIENT_SECRET}" \
+            --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
+            --data-urlencode 'requested_token_type=urn:oci:token-type:oci-upst' \
+            --data-urlencode 'subject_token_type=jwt' \
+            --data-urlencode "subject_token=${jwt}" \
+            --data-urlencode "public_key=${der_b64}")
+          if [ "${code}" != "200" ]; then
+            # An error body carries no secrets (a 200 body is the token and is never printed).
+            echo "::error::OCI token exchange failed: HTTP ${code}"
+            cat "${body}"; echo
+            exit 1
+          fi
+          token=$(jq -r .token "${body}")
+          rm -f "${body}"
+          echo "::add-mask::${token}"
+          printf '%s' "${token}" > "${HOME}/.oci/oidc_token"
+          chmod 600 "${HOME}/.oci/oidc_token"
+          {
+            echo "[oidc]"
+            echo "tenancy=${TENANCY_OCID}"
+            echo "region=us-ashburn-1"
+            echo "fingerprint=${fingerprint}"
+            echo "key_file=${key}"
+            echo "security_token_file=${HOME}/.oci/oidc_token"
+          } > "${HOME}/.oci/config"
+          chmod 600 "${HOME}/.oci/config"
+
+      - name: Log in to OCIR with a signed bearer-token request
+        env:
+          REGISTRY: ${{ inputs.registry }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet oci-cli
+          out="${RUNNER_TEMP}/ocir-token.json"
+          oci --auth security_token --profile oidc raw-request --http-method GET \
+            --target-uri "https://${REGISTRY}/20180419/docker/token" > "${out}"
+          token=$(jq -r '.data.token // empty' "${out}")
+          rm -f "${out}"
+          if [ -z "${token}" ]; then
+            echo "::error::the registry returned no bearer token"
+            exit 1
+          fi
+          echo "::add-mask::${token}"
+          printf '%s' "${token}" | helm registry login "${REGISTRY}" -u BEARER_TOKEN --password-stdin
+
+      - name: Push the charts
+        id: push
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          NAMESPACE: ${{ inputs.namespace }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          refs=""
+          for tgz in "${RUNNER_TEMP}"/charts/*.tgz; do
+            name="$(helm show chart "${tgz}" | sed -n 's/^name: //p')"
+            helm push "${tgz}" "oci://${REGISTRY}/${NAMESPACE}"
+            # Read it back: a push that did not land would otherwise surface as a HelmRelease that cannot find its
+            # chart.
+            helm show chart "oci://${REGISTRY}/${NAMESPACE}/${name}" --version "${VERSION}" > /dev/null
+            refs="${refs}${REGISTRY}/${NAMESPACE}/${name}:${VERSION}"$'\n'
+          done
+          {
+            echo "charts<<CHARTS_EOF"
+            printf '%s' "${refs}"
+            echo "CHARTS_EOF"
+          } >> "$GITHUB_OUTPUT"
