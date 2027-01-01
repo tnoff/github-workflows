@@ -8,6 +8,8 @@
 | Name | Description | Type | Default | Required |
 | :--- | :---------- | :--- | :------ | :------: |
 | bump_source | Identifier for this producer. The downstream receiver maps it to the image name and the files pinning it, so this string is a contract with docker-apps' bump-image-pin.yml -- not a free-form label. | `string` | n/a | yes |
+| chart_version | The chart version just published. Required when event_type is bump-chart-pin, ignored otherwise. | `string` | `` | no |
+| event_type | What to ask docker-apps for. `bump-image-pin` (the default) rewrites an image pin. `bump-chart-pin` moves the pinned versions of the Helm charts the producer publishes (requires chart_version); `image_tag` is then the image the charts run, recorded for the PR body, and bump_source names the release in docker-apps' map. | `string` | `bump-image-pin` | no |
 | fail_on_error | Whether a failed dispatch fails this workflow. Defaults false, matching the GitLab job's allow_failure: true -- the image is already pushed, so a downstream automation hiccup should not retroactively fail the producer. | `boolean` | `false` | no |
 | image | Full image reference without a tag. Recorded in the dispatch payload and the log line; NOT used to decide what gets rewritten. | `string` | n/a | yes |
 | image_tag | Tag to pin to, normally the short commit SHA | `string` | n/a | yes |
