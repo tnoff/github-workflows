@@ -62,6 +62,19 @@ on:
         description: 'Tag to pin to, normally the short commit SHA'
         required: true
         type: string
+      event_type:
+        description: >-
+          What to ask docker-apps for. `bump-image-pin` (the default) rewrites an image pin. `bump-chart-pin` moves the
+          pinned versions of the Helm charts the producer publishes (requires chart_version); `image_tag` is then the
+          image the charts run, recorded for the PR body, and bump_source names the release in docker-apps' map.
+        required: false
+        type: string
+        default: 'bump-image-pin'
+      chart_version:
+        description: 'The chart version just published. Required when event_type is bump-chart-pin, ignored otherwise.'
+        required: false
+        type: string
+        default: ''
       target_repo:
         description: 'owner/repo of the GitOps repository to dispatch to'
         required: false
@@ -121,6 +134,8 @@ jobs:
           BUMP_SOURCE: ${{ inputs.bump_source }}
           IMAGE: ${{ inputs.image }}
           IMAGE_TAG: ${{ inputs.image_tag }}
+          EVENT_TYPE: ${{ inputs.event_type }}
+          CHART_VERSION: ${{ inputs.chart_version }}
           FAIL_ON_ERROR: ${{ inputs.fail_on_error }}
           SOURCE_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ github.sha }}
@@ -138,23 +153,36 @@ jobs:
 
           [ -n "${BUMP_SOURCE}" ] || fail "bump_source is empty"
           [ -n "${IMAGE_TAG}" ]   || fail "image_tag is empty"
+          case "${EVENT_TYPE}" in
+            bump-image-pin) ;;
+            bump-chart-pin) [ -n "${CHART_VERSION}" ] || fail "chart_version is empty for a bump-chart-pin" ;;
+            *) fail "event_type '${EVENT_TYPE}' is not bump-image-pin or bump-chart-pin" ;;
+          esac
           # `image` is recorded, not acted on, so an empty one is a warning
           # rather than a refusal -- unlike the GitLab path, it cannot
           # misdirect the rewrite.
           [ -n "${IMAGE}" ] || echo "::warning::image is empty; the bump will still resolve from bump_source"
 
-          echo "Dispatching ${BUMP_SOURCE} bump to ${TARGET_REPO}: ${IMAGE:-<unset>}:${IMAGE_TAG}"
+          echo "Dispatching ${EVENT_TYPE} for ${BUMP_SOURCE} to ${TARGET_REPO}: ${IMAGE:-<unset>}:${IMAGE_TAG}"
+          [ -z "${CHART_VERSION}" ] || echo "Chart version: ${CHART_VERSION}"
+
+          # The chart version rides along only on a chart bump, so an image bump's payload is exactly what it was.
+          extra=()
+          if [ "${EVENT_TYPE}" = "bump-chart-pin" ]; then
+            extra=(--raw-field "client_payload[chart_version]=${CHART_VERSION}")
+          fi
 
           # --raw-field, not --field: --field turns a value that looks like a number into a JSON integer, so a short SHA
           # such as 0803680 arrived as 803680 and pinned an image tag that does not exist.
           if gh api "repos/${TARGET_REPO}/dispatches" \
               --method POST \
-              --raw-field event_type=bump-image-pin \
+              --raw-field "event_type=${EVENT_TYPE}" \
               --raw-field "client_payload[source]=${BUMP_SOURCE}" \
               --raw-field "client_payload[image]=${IMAGE}" \
               --raw-field "client_payload[image_tag]=${IMAGE_TAG}" \
               --raw-field "client_payload[source_repo]=${SOURCE_REPO}" \
-              --raw-field "client_payload[source_sha]=${SOURCE_SHA}"; then
+              --raw-field "client_payload[source_sha]=${SOURCE_SHA}" \
+              "${extra[@]}"; then
             echo "Dispatch accepted."
           else
             fail "repository_dispatch to ${TARGET_REPO} failed"
