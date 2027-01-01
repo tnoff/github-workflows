@@ -134,7 +134,7 @@ Repos extend the shared presets (`default-github`, plus `python` for Python repo
 - **Running-code dependencies stay split** under `dev-`. They bump `VERSION`, release and, for image repos,
   push the image.
 - **Dockerfile base images are digest-pinned** (`FROM image:tag@sha256:...`). A publisher refreshing a floating tag in
-  place is then a normal `dev-` update PR, so the image rebuilds and the docker-apps pin moves. Pair it with an
+  place is then a normal `test-` update PR: it never bumps `VERSION`, so the new base reaches the image with the repo's next release. Pair it with an
   `apk upgrade` / `apt-get upgrade` in the Dockerfile for the window where the base tag itself lags the distro repos.
 - A group's branch is its prefix plus a slug, so members with different prefixes split into separate PRs. Check
   a repo's own `renovate.json` for branch-prefix rules that fight the group.
