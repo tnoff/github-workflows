@@ -10,6 +10,7 @@
 | app_version | appVersion recorded in each chart, normally the tag of the image built with it | `string` | n/a | yes |
 | chart_dir | Directory of a chart to package as it is (contains Chart.yaml); empty to skip | `string` | `chart` | no |
 | namespace | OCI object storage namespace | `string` | n/a | yes |
+| observability_allow_outside_files | Render observability_dir with `--load-restrictor LoadRestrictionsNone`, so its kustomization may read files outside the directory (such as `../telemetry.yaml`). Off by default. It lets the kustomization read any file in the caller's own checkout, so leave it off unless a file really lives beside the directory. | `boolean` | `false` | no |
 | observability_chart_name | Name of the generated chart: also the OCIR repository it is pushed to | `string` | `` | no |
 | observability_dir | Kustomize directory to wrap in a generated chart (rendered with `kubectl kustomize`); empty to skip. Needs observability_chart_name. | `string` | `` | no |
 | oidc_exchange_client_id | Client id of the OCI token-exchange app | `string` | n/a | yes |
