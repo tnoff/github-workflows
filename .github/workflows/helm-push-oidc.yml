@@ -16,7 +16,9 @@ name: Helm push (OIDC)
 #   observability_dir  a kustomize directory (the alert rules and dashboards Flux applies today). It is rendered with
 #                      `kubectl kustomize` and wrapped in a generated chart whose one template emits the result
 #                      VERBATIM (.Files.Get, never re-templated), so Grafana's `{{ $labels.x }}` survives and the
-#                      files stay plain YAML for observability-lint.
+#                      files stay plain YAML for observability-lint. A kustomization may only read files below its own
+#                      directory; observability_allow_outside_files lifts that, for a repo that ships a file from
+#                      beside the directory (for example a telemetry manifest kept at the repo root).
 #
 # Re-running a push for the same version overwrites the tag (the OCIR repositories are not immutable), so a retry
 # after a partial failure is safe.
@@ -49,6 +51,15 @@ on:
         required: false
         type: string
         default: ''
+      observability_allow_outside_files:
+        description: >-
+          Render observability_dir with `--load-restrictor LoadRestrictionsNone`, so its kustomization may read
+          files outside the directory (such as `../telemetry.yaml`). Off by default. It lets the kustomization
+          read any file in the caller's own checkout, so leave it off unless a file really lives beside the
+          directory.
+        required: false
+        type: boolean
+        default: false
       runner_labels:
         description: 'Runner labels as JSON array'
         required: false
@@ -104,6 +115,7 @@ jobs:
           CHART_DIR: ${{ inputs.chart_dir }}
           OBS_DIR: ${{ inputs.observability_dir }}
           OBS_NAME: ${{ inputs.observability_chart_name }}
+          OBS_OUTSIDE: ${{ inputs.observability_allow_outside_files }}
         run: |
           set -euo pipefail
           if ! printf '%s' "${VERSION}" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
@@ -128,7 +140,11 @@ jobs:
             fi
             gen="${RUNNER_TEMP}/obs-chart/${OBS_NAME}"
             mkdir -p "${gen}/templates" "${gen}/files"
-            kubectl kustomize "${OBS_DIR}" > "${gen}/files/manifests.yaml"
+            kustomize_args=()
+            if [ "${OBS_OUTSIDE}" = "true" ]; then
+              kustomize_args+=(--load-restrictor LoadRestrictionsNone)
+            fi
+            kubectl kustomize "${kustomize_args[@]}" "${OBS_DIR}" > "${gen}/files/manifests.yaml"
             {
               echo "apiVersion: v2"
               echo "name: ${OBS_NAME}"
