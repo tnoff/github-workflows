@@ -53,9 +53,10 @@ on:
         default: ''
       observability_allow_outside_files:
         description: >-
-          Render observability_dir with `--load-restrictor LoadRestrictionsNone`, so its kustomization may read files
-          outside the directory (such as `../telemetry.yaml`). Off by default. It lets the kustomization read any file in the
-          caller's own checkout, so leave it off unless a file really lives beside the directory.
+          Render observability_dir with `--load-restrictor LoadRestrictionsNone`, so its kustomization may read
+          files outside the directory (such as `../telemetry.yaml`). Off by default. It lets the kustomization
+          read any file in the caller's own checkout, so leave it off unless a file really lives beside the
+          directory.
         required: false
         type: boolean
         default: false
